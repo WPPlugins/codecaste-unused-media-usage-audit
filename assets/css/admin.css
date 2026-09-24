@@ -1,0 +1,865 @@
+/* phpcs:ignoreFile */
+/**
+ * Unused Media Usage Audit by CodeCaste Admin Stylesheet
+ *
+ * Contains styling for dashboard overview blocks, stats cards, and tables.
+ */
+
+:root {
+	--uic-primary: hsl(250, 70%, 55%);
+	--uic-primary-hover: hsl(250, 70%, 48%);
+	--uic-success: hsl(150, 60%, 40%);
+	--uic-warning: hsl(35, 90%, 50%);
+	--uic-danger: hsl(355, 75%, 55%);
+
+	--uic-bg-card: hsl(0, 0%, 100%);
+	--uic-border-color: hsl(210, 20%, 90%);
+	--uic-text-main: hsl(210, 25%, 25%);
+	--uic-text-muted: hsl(210, 15%, 50%);
+
+	--uic-shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.04);
+	--uic-shadow-md: 0 10px 20px -5px rgba(0, 0, 0, 0.06), 0 3px 6px -2px rgba(0, 0, 0, 0.04);
+	--uic-radius: 12px;
+	--uic-transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.uic-wrap {
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+	color: var(--uic-text-main);
+	max-width: 1200px;
+	margin: 20px auto 40px;
+	padding: 0 20px;
+}
+
+/* Header Area */
+.uic-header {
+	margin-bottom: 30px;
+}
+
+.uic-logo-area {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.uic-logo-icon {
+	font-size: 32px;
+	width: 32px;
+	height: 32px;
+	color: var(--uic-primary);
+	animation: uic-float 4s ease-in-out infinite;
+}
+
+.uic-header h1 {
+	font-size: 28px;
+	font-weight: 700;
+	margin: 0;
+	color: var(--uic-text-main);
+}
+
+.uic-main-heading {
+	display: flex;
+	align-items: center;
+	gap: 15px;
+}
+
+.uic-tagline {
+	margin: 4px 0 0 0;
+	font-size: 15px;
+	color: var(--uic-text-muted);
+}
+
+/* Custom Disclaimers & Alerts */
+.uic-alert {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 15px;
+	padding: 16px 20px;
+	border-radius: var(--uic-radius);
+	border-left: 4px solid var(--uic-primary);
+	background: rgba(255, 255, 255, 0.95);
+	box-shadow: var(--uic-shadow-sm);
+	margin-bottom: 30px;
+	backdrop-filter: blur(4px);
+}
+
+.uic-alert-success { border-left-color: #00a32a; }
+.uic-alert-error { border-left-color: #d63638; }
+.uic-alert-info { border-left-color: #2271b1; }
+
+.uic-alert-icon {
+	color: var(--uic-primary);
+	font-size: 20px;
+	margin-top: 2px;
+}
+
+.uic-alert-content strong {
+	display: block;
+	margin-bottom: 4px;
+	font-size: 14px;
+}
+
+.uic-alert-content p {
+	margin: 0;
+	font-size: 13.5px;
+	line-height: 1.5;
+	color: var(--uic-text-muted);
+}
+
+/* Stats Counter Cards */
+.uic-stats-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+	gap: 20px;
+	margin-bottom: 30px;
+}
+
+.uic-card {
+	background: var(--uic-bg-card);
+	border: 1px solid var(--uic-border-color);
+	border-radius: var(--uic-radius);
+	padding: 24px;
+	display: flex;
+	align-items: center;
+	gap: 20px;
+	box-shadow: var(--uic-shadow-sm);
+	transition: var(--uic-transition);
+}
+
+.uic-card:hover {
+	transform: translateY(-4px);
+	box-shadow: var(--uic-shadow-md);
+	border-color: var(--uic-primary);
+}
+
+.uic-card-icon-wrapper {
+	width: 50px;
+	height: 50px;
+	background: hsl(250, 70%, 97%);
+	border-radius: 50%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--uic-primary);
+	flex-shrink: 0;
+}
+
+.uic-card-icon-wrapper span {
+	font-size: 24px;
+	width: 24px;
+	height: 24px;
+}
+
+.uic-card-icon-wrapper.text-success {
+	background: hsl(150, 60%, 96%);
+	color: var(--uic-success);
+}
+
+.uic-card-icon-wrapper.text-warning {
+	background: hsl(35, 90%, 96%);
+	color: var(--uic-warning);
+}
+
+.uic-card-content h3 {
+	margin: 0 0 4px 0;
+	font-size: 13px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.5px;
+	color: var(--uic-text-muted);
+}
+
+.uic-stat-val {
+	margin: 0;
+	font-size: 28px;
+	font-weight: 700;
+	line-height: 1.1;
+}
+
+/* Card State: Scanning Accent */
+.uic-card-status[data-status="running"] {
+	border-color: var(--uic-primary);
+	background: linear-gradient(135deg, #ffffff 0%, hsl(250, 70%, 98%) 100%);
+}
+
+.uic-card-status[data-status="running"] .uic-card-icon-wrapper {
+	animation: uic-pulse 1.8s infinite ease-in-out;
+}
+
+/* Panels */
+.uic-panel {
+	background: var(--uic-bg-card);
+	border: 1px solid var(--uic-border-color);
+	border-radius: var(--uic-radius);
+	box-shadow: var(--uic-shadow-sm);
+	padding: 24px;
+	margin-bottom: 30px;
+}
+
+
+/* Auto-Scan Info Bar */
+.uic-scan-info-bar {
+	padding: 18px 24px;
+	margin-bottom: 30px;
+}
+
+.uic-scan-info-inner {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	flex-wrap: wrap;
+}
+
+.uic-spin-icon {
+	color: var(--uic-success);
+	font-size: 20px;
+	width: 20px;
+	height: 20px;
+	animation: uic-spin 2s linear infinite;
+}
+
+.uic-scan-info-text {
+	flex: 1;
+	font-size: 13.5px;
+	color: var(--uic-text-muted);
+	line-height: 1.5;
+}
+
+.uic-btn-rescan {
+	margin-left: auto;
+	flex-shrink: 0;
+}
+
+.uic-rescan-status {
+	margin: 10px 0 0;
+	font-size: 13px;
+	color: var(--uic-success);
+	font-weight: 600;
+}
+
+
+
+
+/* Collapsible Console styling */
+.uic-console-panel {
+	padding: 0;
+	overflow: hidden;
+}
+
+.uic-panel-header {
+	padding: 20px 24px;
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	cursor: pointer;
+	user-select: none;
+	transition: var(--uic-transition);
+}
+
+.uic-panel-header:hover {
+	background: hsl(210, 30%, 98%);
+}
+
+.uic-panel-header h3 {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 600;
+}
+
+.uic-panel-header h3 .icon-inline {
+	margin-right: 8px;
+	color: var(--uic-text-muted);
+}
+
+.uic-panel-toggle-icon {
+	color: var(--uic-text-muted);
+	transition: transform 0.3s ease;
+}
+
+.uic-panel-header.active .uic-panel-toggle-icon {
+	transform: rotate(180deg);
+}
+
+.uic-panel-body {
+	border-top: 1px solid var(--uic-border-color);
+	background: #18191e;
+}
+
+.uic-console-logs {
+	height: 180px;
+	overflow-y: auto;
+	padding: 20px;
+	font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, Courier, monospace;
+	font-size: 12px;
+	line-height: 1.6;
+	color: #a9b1d6;
+}
+
+.uic-log-line {
+	margin: 0 0 6px 0;
+}
+
+.uic-log-line span {
+	font-weight: 600;
+}
+
+.uic-log-time { color: #565f89; margin-right: 6px; }
+.uic-log-level-info { color: #7aa2f7; }
+.uic-log-level-warning { color: #e0af68; }
+.uic-log-level-error { color: #f7768e; }
+.uic-log-msg { color: #c0caf5; }
+
+.uic-log-empty-text {
+	text-align: center;
+	color: #565f89;
+	margin-top: 60px;
+	font-style: italic;
+}
+
+/* Results grid list table overrides */
+.uic-results-section {
+	margin-top: 30px;
+}
+
+.uic-results-section h2 {
+	font-size: 20px;
+	font-weight: 700;
+	margin-bottom: 20px;
+}
+
+.uic-results-section table.wp-list-table {
+	background: var(--uic-bg-card);
+	border: 1px solid var(--uic-border-color) !important;
+	border-radius: var(--uic-radius) !important;
+	box-shadow: var(--uic-shadow-sm);
+	border-collapse: separate !important;
+	border-spacing: 0;
+	overflow: hidden;
+	margin-top: 12px;
+}
+
+.uic-results-section table.wp-list-table th, .uic-results-section table.wp-list-table td {
+	padding: 14px 12px;
+	vertical-align: middle;
+}
+
+/* Ensure the checkbox column padding aligns with standard WP check column widths on desktop */
+@media screen and (min-width: 783px) {
+	.uic-results-section table.wp-list-table th.check-column,
+	.uic-results-section table.wp-list-table td.check-column {
+		padding: 14px 0 14px 12px !important;
+		width: 2.2em !important;
+		vertical-align: middle;
+	}
+}
+
+.uic-results-section table.wp-list-table thead th {
+	background: hsl(210, 30%, 98%);
+	border-bottom: 1px solid var(--uic-border-color) !important;
+	font-weight: 600;
+}
+
+.uic-results-section table.wp-list-table tbody tr {
+	transition: background 0.15s ease;
+}
+
+.uic-results-section table.wp-list-table tbody tr:hover {
+	background: hsl(210, 30%, 99%);
+}
+
+.uic-table-thumb {
+	width: 50px;
+	height: 50px;
+	object-fit: cover;
+	border-radius: 6px;
+	border: 1px solid var(--uic-border-color);
+	box-shadow: var(--uic-shadow-sm);
+	display: block;
+	transition: transform 0.2s ease;
+}
+
+.uic-table-thumb:hover {
+	transform: scale(1.1);
+}
+
+.uic-no-thumb {
+	font-size: 32px;
+	width: 32px;
+	height: 32px;
+	color: var(--uic-text-muted);
+}
+
+.uic-meta-id {
+	display: inline-block;
+	background: hsl(210, 20%, 94%);
+	color: var(--uic-text-muted);
+	padding: 1px 6px;
+	border-radius: 4px;
+	font-size: 11px;
+	margin-top: 4px;
+}
+
+
+/* Auto-scan active card accent */
+.uic-auto-active {
+	background: hsl(150, 60%, 96%) !important;
+	color: var(--uic-success) !important;
+}
+
+.uic-auto-label {
+	color: var(--uic-success) !important;
+	font-size: 22px !important;
+}
+
+.uic-last-scan-inline {
+	margin: 2px 0 0;
+	font-size: 11px;
+	color: var(--uic-text-muted);
+}
+
+/* MIME type badge */
+.uic-mime-badge {
+	display: inline-block;
+	background: hsl(250, 70%, 95%);
+	color: var(--uic-primary);
+	padding: 2px 8px;
+	border-radius: 4px;
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.5px;
+}
+
+/* Count badge next to section heading */
+.uic-count-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--uic-warning);
+	color: #fff;
+	padding: 2px 10px;
+	border-radius: 20px;
+	font-size: 13px;
+	font-weight: 700;
+	vertical-align: middle;
+	margin-left: 10px;
+}
+
+.text-success { color: var(--uic-success) !important; }
+.text-danger  { color: var(--uic-danger)  !important; }
+.text-warning { color: var(--uic-warning) !important; }
+
+
+/* Helpers */
+.uic-hidden {
+	display: none !important;
+}
+
+/* Keyframes animations */
+@keyframes uic-float {
+	0% { transform: translateY(0px); }
+	50% { transform: translateY(-4px); }
+	100% { transform: translateY(0px); }
+}
+
+@keyframes uic-pulse {
+	0% { box-shadow: 0 0 0 0 rgba(108, 93, 211, 0.4); }
+	70% { box-shadow: 0 0 0 10px rgba(108, 93, 211, 0); }
+	100% { box-shadow: 0 0 0 0 rgba(108, 93, 211, 0); }
+}
+
+@keyframes uic-spin {
+	0% { transform: rotate(0deg); }
+	100% { transform: rotate(360deg); }
+}
+
+/* Row action links */
+.row-actions {
+	margin-top: 4px;
+}
+
+.row-actions span a {
+	font-weight: 500;
+}
+
+@keyframes uic-progress-shimmer {
+	0% { transform: translateX(-100%); }
+	100% { transform: translateX(100%); }
+}
+
+/* Media layout adjustments */
+@media (max-width: 782px) {
+	.uic-action-bar {
+		flex-direction: column;
+		align-items: stretch;
+	}
+	.uic-last-run-time {
+		margin-left: 0;
+		text-align: center;
+	}
+	.uic-results-section table.wp-list-table {
+		border-radius: 0 !important;
+		border-left: none !important;
+		border-right: none !important;
+	}
+}
+
+/* Prevent theme leaks from blowing up pagination inputs */
+.uic-results-section .tablenav .current-page {
+	width: 42px !important;
+	height: 28px !important;
+	padding: 0 !important;
+	margin: 0 4px !important;
+	text-align: center !important;
+	display: inline-block !important;
+	vertical-align: middle !important;
+	font-size: 13px !important;
+	min-width: 0 !important;
+	border: 1px solid var(--uic-border-color) !important;
+	border-radius: 4px !important;
+	box-sizing: border-box !important;
+	box-shadow: none !important;
+	background: #fff !important;
+}
+
+/* -------------------------------------------------------------------------
+   Media Library Grid View Customization
+------------------------------------------------------------------------- */
+.uic-results-header .view-switch {
+	margin: 0;
+}
+
+.uic-attachments-grid {
+	display: grid !important;
+	grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)) !important;
+	gap: 16px !important;
+	margin: 16px 0 !important;
+	padding: 0 !important;
+	list-style: none !important;
+	width: 100% !important;
+	box-sizing: border-box !important;
+}
+
+.uic-attachment-item {
+	position: relative !important;
+	list-style: none !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	width: 100% !important;
+	height: auto !important;
+	float: none !important;
+	box-sizing: border-box !important;
+}
+
+.uic-attachment-preview {
+	position: relative !important;
+	box-shadow: inset 0 0 15px rgba(0, 0, 0, 0.1), inset 0 0 0 1px rgba(0, 0, 0, 0.05) !important;
+	background: #eee !important;
+	cursor: pointer !important;
+	width: 100% !important;
+	height: auto !important;
+	overflow: hidden !important;
+	box-sizing: border-box !important;
+}
+
+.uic-attachment-preview:before {
+	content: "" !important;
+	display: block !important;
+	padding-top: 100% !important;
+	width: 100% !important;
+}
+
+.uic-thumbnail {
+	overflow: hidden !important;
+	position: absolute !important;
+	top: 0 !important;
+	right: 0 !important;
+	bottom: 0 !important;
+	left: 0 !important;
+	width: 100% !important;
+	height: 100% !important;
+	opacity: 1;
+	transition: opacity 0.1s;
+}
+
+.uic-attachment-preview:hover .uic-thumbnail {
+	opacity: 0.8 !important;
+}
+
+.uic-centered {
+	position: absolute !important;
+	top: 0 !important;
+	left: 0 !important;
+	width: 100% !important;
+	height: 100% !important;
+	display: flex !important;
+	align-items: center !important;
+	justify-content: center !important;
+}
+
+.uic-centered img {
+	max-height: 100% !important;
+	max-width: 100% !important;
+	object-fit: cover !important;
+	width: 100% !important;
+	height: 100% !important;
+	display: block !important;
+	border: 0 !important;
+}
+
+.uic-grid-location-tag {
+	position: absolute !important;
+	bottom: 0 !important;
+	left: 0 !important;
+	right: 0 !important;
+	width: 100% !important;
+	background: #32373c !important;
+	background: rgba(40, 44, 48, 0.85) !important;
+	color: #ffffff !important;
+	font-size: 11px !important;
+	font-weight: 500 !important;
+	text-align: center !important;
+	padding: 5px 6px !important;
+	white-space: nowrap !important;
+	overflow: hidden !important;
+	text-overflow: ellipsis !important;
+	box-sizing: border-box !important;
+	z-index: 2 !important;
+	line-height: 1.2 !important;
+	pointer-events: none !important;
+}
+
+/* ==========================================================================
+   Grid Pagination
+   ========================================================================== */
+
+.uic-grid-pagination {
+	margin-top: 30px;
+	padding: 15px 20px;
+	background: #fff;
+	border: 1px solid #e2e8f0;
+	border-radius: 8px;
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.uic-grid-pagination .tablenav-pages {
+	margin: 0;
+	display: flex;
+	align-items: center;
+	width: 100%;
+	font-size: 14px;
+	color: #64748b;
+}
+
+.uic-grid-pagination .displaying-num {
+	margin-right: auto;
+	font-weight: 500;
+	color: #475569;
+}
+
+.uic-grid-pagination .pagination-links {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.uic-grid-pagination .tablenav-pages a,
+.uic-grid-pagination .tablenav-pages span.tablenav-pages-navspan {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 32px;
+	height: 32px;
+	padding: 0 8px;
+	background: #f8fafc;
+	border: 1px solid #cbd5e1;
+	border-radius: 6px;
+	color: #334155;
+	font-weight: 500;
+	text-decoration: none;
+	transition: all 0.2s ease;
+}
+
+.uic-grid-pagination .tablenav-pages a:hover {
+	background: #3858e9;
+	border-color: #3858e9;
+	color: #fff;
+	transform: translateY(-1px);
+	box-shadow: 0 4px 6px -1px rgba(56, 88, 233, 0.2);
+}
+
+.uic-grid-pagination .tablenav-pages span.tablenav-pages-navspan {
+	background: #f1f5f9;
+	border-color: #e2e8f0;
+	color: #94a3b8;
+	cursor: not-allowed;
+}
+
+.uic-grid-pagination .paging-input {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0 12px;
+}
+
+.uic-grid-pagination .current-page {
+	width: 48px;
+	height: 32px;
+	text-align: center;
+	border: 1px solid #cbd5e1;
+	border-radius: 6px;
+	padding: 0;
+	font-size: 14px;
+	font-weight: 500;
+	color: #334155;
+	box-shadow: inset 0 1px 2px rgba(0,0,0,0.05);
+}
+
+.uic-grid-pagination .current-page:focus {
+	border-color: #3858e9;
+	box-shadow: 0 0 0 1px #3858e9;
+	outline: none;
+}
+
+/* ==========================================================================
+   Responsive Breakpoints
+   ========================================================================== */
+
+@media screen and (max-width: 1024px) {
+	.uic-stats-grid {
+		grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+	}
+}
+
+@media screen and (max-width: 782px) {
+	/* Header & Layout */
+	.uic-wrap {
+		padding: 0 10px;
+	}
+
+	.uic-main-heading {
+		font-size: 24px;
+		gap: 10px;
+	}
+
+	/* Alerts */
+	.uic-alert {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 12px;
+	}
+
+	.uic-alert-actions {
+		width: 100%;
+	}
+
+	.uic-alert-actions .button {
+		width: 100%;
+		text-align: center;
+		min-height: 40px;
+		line-height: 2.2;
+	}
+
+	/* Stats Cards */
+	.uic-stats-grid {
+		grid-template-columns: 1fr;
+	}
+
+	.uic-card {
+		padding: 18px;
+	}
+
+	.uic-stat-val {
+		font-size: 24px;
+	}
+
+	/* Table Thumbnails */
+	.uic-table-thumb {
+		max-width: 100px;
+		height: auto;
+		object-fit: contain;
+	}
+
+	/* Tables */
+	.wp-list-table thead th.column-thumbnail,
+	.wp-list-table tfoot th.column-thumbnail {
+		display: none !important;
+	}
+	.wp-list-table th.column-thumbnail,
+	.wp-list-table td.column-thumbnail {
+		width: auto;
+	}
+}
+
+@media screen and (max-width: 480px) {
+	.uic-scan-info-inner {
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	.uic-btn-rescan {
+		margin-left: 0;
+		width: 100%;
+		text-align: center;
+	}
+
+	.uic-table-thumb {
+		max-width: 80px;
+	}
+}
+
+/* Grid Selection & Checkmark Overlay Styles (Native WP Media Library Grid View) */
+.uic-attachment-item.selected .uic-attachment-preview {
+	box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 7px #2271b1 !important;
+}
+
+/* Check button — hidden by default in normal mode (matches native WP media grid) */
+.uic-attachment-item .check {
+	display: none !important;
+	align-items: center !important;
+	justify-content: center !important;
+	height: 24px !important;
+	width: 24px !important;
+	padding: 0 !important;
+	border: 0 !important;
+	position: absolute !important;
+	top: 0 !important;
+	right: 0 !important;
+	z-index: 10 !important;
+	background: #2271b1 !important;
+	background-color: #2271b1 !important;
+	outline: none !important;
+	border-radius: 0 0 0 2px !important;
+	cursor: pointer !important;
+	box-shadow: none !important;
+}
+
+/* Show check button ONLY when the item is selected */
+.uic-attachment-item.selected .check {
+	display: flex !important;
+}
+
+/* Checkmark icon container */
+.uic-attachment-item .check .media-modal-icon {
+	display: flex !important;
+	align-items: center !important;
+	justify-content: center !important;
+	width: 100% !important;
+	height: 100% !important;
+	background: none !important;
+	margin: 0 !important;
+}
+
+/* Bright white checkmark when selected */
+.uic-attachment-item.selected .check .media-modal-icon:before {
+	content: "\f147" !important;
+	font-family: dashicons !important;
+	font-size: 18px !important;
+	color: #ffffff !important;
+	line-height: 1 !important;
+	display: block !important;
+	text-align: center !important;
+}

@@ -1,0 +1,363 @@
+<?php
+/**
+ * Media Attachment Queries and Deletion Handler.
+ *
+ * @package MediaCleanupScout
+ */
+
+namespace MediaCleanupScout;
+
+// Prevent direct file access.
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Class Attachment_Manager
+ *
+ * Manages classification operations and secure deletion of media library items.
+ */
+class Attachment_Manager {
+
+	/**
+	 * Get list of potentially unused attachments with pagination details.
+	 *
+	 * @param int $limit  Max records to return.
+	 * @param int $offset Offset position.
+	 * @return array List of attachments with formatted metadata.
+	 */
+	public static function get_unused_attachments( $limit = 20, $offset = 0, $orderby = 'date', $order = 'DESC', $m = 0, $search = '' ) {
+		$unused_ids = Unused_Table::get_unused_ids( $limit, $offset, $orderby, $order, $m, $search );
+		if ( empty( $unused_ids ) ) {
+			return array();
+		}
+
+		$results = array();
+		foreach ( $unused_ids as $id ) {
+			$details = self::get_attachment_details( $id );
+			if ( $details ) {
+				$results[] = $details;
+			}
+		}
+
+		return $results;
+	}
+
+	/**
+	 * Get total count of potentially unused attachments.
+	 *
+	 * @return int
+	 */
+	public static function get_total_unused_count( $m = 0, $search = '' ) {
+		return Unused_Table::get_total_count( $m, $search );
+	}
+
+	/**
+	 * Count all image attachments in the media library (excluding trash).
+	 *
+	 * Uses WP_Query instead of direct database access.
+	 *
+	 * @return int
+	 */
+	public static function get_total_image_count() {
+		$query = new \WP_Query(
+			array(
+				'post_type'              => 'attachment',
+				'post_status'            => array( 'inherit', 'private', 'publish', 'future', 'pending', 'draft' ),
+				'posts_per_page'         => 1,
+				'fields'                 => 'ids',
+				'no_found_rows'          => false,
+				'update_post_meta_cache' => false,
+				'update_post_term_cache' => false,
+			)
+		);
+
+		return (int) $query->found_posts;
+	}
+
+	/**
+	 * Retrieve standard dimensions and size details for an attachment.
+	 *
+	 * @param int $attachment_id The media post ID.
+	 * @return array|null Details array or null if invalid attachment.
+	 */
+	public static function get_attachment_details( $attachment_id ) {
+		$post = get_post( $attachment_id );
+		if ( ! $post || 'attachment' !== $post->post_type ) {
+			return null;
+		}
+
+		$meta = wp_get_attachment_metadata( $attachment_id );
+		$file = get_attached_file( $attachment_id );
+
+		// Dimensions.
+		$width      = isset( $meta['width'] ) ? $meta['width'] : '';
+		$height     = isset( $meta['height'] ) ? $meta['height'] : '';
+		$dimensions = ( ! empty( $width ) && ! empty( $height ) ) ? sprintf( '%d &times; %d', $width, $height ) : __( 'Unknown', 'codecaste-unused-media-usage-audit' );
+
+		// File Size.
+		$size_formatted = __( 'Unknown', 'codecaste-unused-media-usage-audit' );
+		if ( ! empty( $file ) && file_exists( $file ) ) {
+			$size_bytes = filesize( $file );
+			if ( $size_bytes > 0 ) {
+				$size_formatted = size_format( $size_bytes );
+			}
+		}
+
+		// Format date.
+		$date = get_the_date( get_option( 'date_format' ), $post );
+
+		// File name.
+		$filename = $file ? basename( $file ) : __( 'Unknown', 'codecaste-unused-media-usage-audit' );
+
+		// Check if this is a theme asset file outside uploads directory.
+		$attached_file  = get_post_meta( $attachment_id, '_wp_attached_file', true );
+		$is_theme_asset = ! empty( $attached_file ) && ( 0 === strpos( $attached_file, 'wp-content/themes/' ) || 0 === strpos( $attached_file, 'themes/' ) );
+
+		if ( $is_theme_asset ) {
+			$full_url  = site_url( '/' . ltrim( $attached_file, '/' ) );
+			$thumb     = $full_url;
+			$file_url  = $full_url;
+		} else {
+			$thumb_url = wp_get_attachment_image_src( $attachment_id, 'thumbnail' );
+			$thumb     = $thumb_url ? $thumb_url[0] : '';
+			$file_url  = wp_get_attachment_url( $attachment_id );
+		}
+
+		// Mime type.
+		$mime_type = $post->post_mime_type;
+
+		return array(
+			'id'         => (int) $attachment_id,
+			'title'      => $post->post_title,
+			'filename'   => $filename,
+			'url'        => $file_url,
+			'thumb'      => $thumb,
+			'dimensions' => $dimensions,
+			'size'       => $size_formatted,
+			'date'       => $date,
+			'mime_type'  => $mime_type,
+		);
+	}
+
+	/**
+	 * Safely delete an attachment after double-verifying its unused status.
+	 *
+	 * @param int $attachment_id The attachment ID to delete.
+	 * @return bool True if successfully deleted, false on failure.
+	 */
+	public static function delete_attachment( $attachment_id ) {
+		$attachment_id = (int) $attachment_id;
+
+		// 1. Verify user capability.
+		if ( ! current_user_can( 'manage_options' ) ) {
+			/* translators: %d: attachment ID */
+			Logger::log( sprintf( __( 'Failed to delete attachment %d: Permission Denied.', 'codecaste-unused-media-usage-audit' ), $attachment_id ), 'error' );
+			return false;
+		}
+
+		// 2. Verify attachment exists.
+		$post = get_post( $attachment_id );
+		if ( ! $post || 'attachment' !== $post->post_type ) {
+			/* translators: %d: attachment ID */
+			Logger::log( sprintf( __( 'Failed to delete attachment %d: Attachment not found.', 'codecaste-unused-media-usage-audit' ), $attachment_id ), 'error' );
+			return false;
+		}
+
+		// 3. Live re-check in reference table and real-time database query to ensure it is not referenced.
+		$file_path = get_post_meta( $attachment_id, '_wp_attached_file', true );
+		$is_used   = Reference_Index::is_referenced( $attachment_id, $post->guid, $file_path ) || self::check_live_references( $attachment_id );
+		if ( $is_used ) {
+			/* translators: %d: attachment ID */
+			Logger::log( sprintf( __( 'Aborted deletion of attachment %d: Real-time reference found.', 'codecaste-unused-media-usage-audit' ), $attachment_id ), 'warning' );
+			// Remove from unused list to prevent showing up again.
+			self::remove_from_unused_list( $attachment_id );
+			return false;
+		}
+
+		// 4. Perform deletion.
+		// Set second parameter to false to move to trash if trash is enabled for media (WordPress default).
+		// Note: Most media configurations delete immediately, but this honors the WP config safely.
+		$result = wp_delete_attachment( $attachment_id, false );
+
+		if ( ! empty( $result ) ) {
+			/* translators: 1: attachment ID, 2: file name */
+			Logger::log( sprintf( __( 'Successfully deleted attachment %1$d: %2$s.', 'codecaste-unused-media-usage-audit' ), $attachment_id, basename( $file_path ) ), 'info' );
+			// Remove from both legacy option and new table.
+			self::remove_from_unused_list( $attachment_id );
+			Unused_Table::remove_unused( $attachment_id );
+			return true;
+		} else {
+			/* translators: %d: attachment ID */
+			Logger::log( sprintf( __( 'Failed to delete attachment %d: wp_delete_attachment failed.', 'codecaste-unused-media-usage-audit' ), $attachment_id ), 'error' );
+			return false;
+		}
+	}
+
+	/**
+	 * Verify live database references for a single attachment.
+	 *
+	 * Checks post_parent, postmeta values (Featured images, ACF, WooCommerce),
+	 * post_content for URLs, and options for references in real-time.
+	 *
+	 * @param int $attachment_id The attachment ID.
+	 * @return bool True if referenced, false if unused.
+	 */
+	public static function check_live_references( $attachment_id ) {
+		global $wpdb;
+		$attachment_id = (int) $attachment_id;
+
+		// 1. Check post_parent.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$parent_check = (int) $wpdb->get_var(
+			$wpdb->prepare( "SELECT COUNT(ID) FROM {$wpdb->posts} WHERE post_parent = %d AND post_type != 'attachment'", $attachment_id )
+		);
+		if ( $parent_check > 0 ) {
+			return true;
+		}
+
+		// 2. Check direct ID matches in postmeta (Featured images, custom fields, ACF).
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+		$meta_check = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(meta_id) FROM {$wpdb->postmeta} 
+				WHERE ( 
+					meta_value = %s 
+					OR meta_value LIKE %s 
+					OR meta_value LIKE %s 
+					OR FIND_IN_SET( %s, meta_value ) > 0 
+				) 
+				AND meta_key NOT IN ('_wp_attached_file', '_wp_attachment_metadata') 
+				AND meta_key NOT LIKE %s 
+				AND meta_key NOT LIKE %s",
+				(string) $attachment_id,
+				'%i:' . $attachment_id . ';%',
+				'%s:' . strlen( $attachment_id ) . ':"' . $attachment_id . '";%',
+				(string) $attachment_id,
+				'_edit%',
+				'_wp_attachment%'
+			)
+		);
+		if ( $meta_check > 0 ) {
+			return true;
+		}
+
+		// 3. Check for URL references in post content.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$guid = $wpdb->get_var( $wpdb->prepare( "SELECT guid FROM {$wpdb->posts} WHERE ID = %d", $attachment_id ) );
+		if ( ! empty( $guid ) ) {
+			$guid = \MediaCleanupScout\Utils::strip_image_size_suffix( $guid );
+			$file_path = get_post_meta( $attachment_id, '_wp_attached_file', true );
+			if ( empty( $file_path ) ) {
+				$file_path = basename( $guid );
+			}
+			$file_path = \MediaCleanupScout\Utils::strip_image_size_suffix( $file_path );
+
+			$info      = pathinfo( $file_path );
+			$base_path = $info['dirname'] !== '.' ? $info['dirname'] . '/' . $info['filename'] : $info['filename'];
+
+			// Match base_path followed by either a dot (e.g. extension) or dash (e.g. dimensions)
+			$escaped_base = $wpdb->esc_like( $base_path );
+			$escaped_dot  = '%' . $escaped_base . '.%';
+			$escaped_dash = '%' . $escaped_base . '-%';
+			$escaped_guid = '%' . $wpdb->esc_like( $guid ) . '%';
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$content_check = (int) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT COUNT(ID) FROM {$wpdb->posts} 
+					WHERE ( post_content LIKE %s OR post_content LIKE %s OR post_content LIKE %s ) 
+					AND post_type != 'attachment'",
+					$escaped_dot,
+					$escaped_dash,
+					$escaped_guid
+				)
+			);
+			if ( $content_check > 0 ) {
+				return true;
+			}
+
+			// Also check for raw block ID attributes in post content.
+			$id_str = (string) $attachment_id;
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$block_id_check = (int) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT COUNT(ID) FROM {$wpdb->posts} 
+					WHERE ( 
+						post_content LIKE %s 
+						OR post_content LIKE %s 
+						OR post_content LIKE %s 
+						OR post_content LIKE %s 
+						OR post_content LIKE %s 
+					) 
+					AND post_type != 'attachment'",
+					'%"id":' . $id_str . '%',
+					'%:' . $id_str . ',%',
+					'%:' . $id_str . '}%',
+					'%[' . $id_str . ']%',
+					'%,' . $id_str . ',%'
+				)
+			);
+			if ( $block_id_check > 0 ) {
+				return true;
+			}
+		}
+
+		// 4. Check options table.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$options_check = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(option_id) FROM {$wpdb->options} 
+				WHERE ( 
+					option_value = %s 
+					OR option_value LIKE %s 
+					OR option_value LIKE %s 
+					OR FIND_IN_SET( %s, option_value ) > 0 
+				) 
+				AND ( 
+					option_name IN ('custom_logo', 'site_icon', 'header_image', 'background_image') 
+					OR option_name LIKE %s 
+					OR option_name LIKE %s 
+				)",
+				(string) $attachment_id,
+				'%;i:' . $attachment_id . ';%',
+				'%:"' . $attachment_id . '"%',
+				(string) $attachment_id,
+				'widget\_%',
+				'theme\_mods\_%'
+			)
+		);
+		if ( $options_check > 0 ) {
+			return true;
+		}
+
+		return false;
+	}
+
+	/**
+	 * Helper to remove an ID from the unused list option.
+	 *
+	 * @param int $attachment_id The media ID.
+	 */
+	private static function remove_from_unused_list( $attachment_id ) {
+		$unused_ids = get_option( 'codecaste_mcs_unused_ids', array() );
+		if ( is_array( $unused_ids ) ) {
+			$key = array_search( (int) $attachment_id, $unused_ids, true );
+			if ( false !== $key ) {
+				unset( $unused_ids[ $key ] );
+				// Re-index array.
+				$unused_ids = array_values( $unused_ids );
+				// autoload=false: only read during scans / admin pages.
+				update_option( 'codecaste_mcs_unused_ids', $unused_ids, false );
+
+				// Synchronize status statistics.
+				$status = Scan_Manager::get_status();
+				if ( 'completed' === $status['status'] ) {
+					$status['stats']['unused_images'] = count( $unused_ids );
+					// Assume it's now deleted (not in use). If they re-scan it won't show.
+					Scan_Manager::save_status( $status );
+				}
+			}
+		}
+	}
+}
