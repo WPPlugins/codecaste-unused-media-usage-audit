@@ -185,7 +185,9 @@ class Theme_Files implements Interface_Scanner {
 
 				if ( $file_info->isFile() ) {
 					$ext = strtolower( $file_info->getExtension() );
-					if ( in_array( $ext, array( 'php', 'css', 'js' ), true ) ) {
+					// html: block theme templates/parts (e.g. templates/*.html, parts/*.html).
+					// json: theme.json (e.g. background images, duotone presets).
+					if ( in_array( $ext, array( 'php', 'css', 'js', 'html', 'json' ), true ) ) {
 						$this->scan_file_content( $file_info->getPathname(), $escaped_base_path, $references );
 					}
 				}

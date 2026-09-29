@@ -4,7 +4,7 @@ Tags: media, images, cleanup, audit, unused media
 Requires at least: 5.6
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.3.1
+Stable tag: 1.3.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -20,7 +20,7 @@ Supported sources include:
 * Elementor data
 * WooCommerce product images and galleries
 * Options, widgets, term meta, and user meta
-* Active/parent theme PHP, CSS, and JavaScript files
+* Active/parent theme PHP, CSS, JavaScript, HTML, and JSON files
 * Eligible custom database tables
 * Developer-registered custom scanners
 
@@ -106,6 +106,10 @@ Deactivation clears scan data and scheduled jobs. Uninstalling removes plugin-ma
 1. Dashboard showing scan status, media counts, and potentially unused files ready for review.
 
 == Changelog ==
+
+= 1.3.2 =
+* Scan theme HTML and JSON files for media references (block themes / theme.json).
+* Delete physical theme asset files when removing theme-based attachments so they do not reappear after rescan.
 
 = 1.3.1 =
 * Updated plugin URI, version, and documentation.

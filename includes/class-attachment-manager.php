@@ -178,9 +178,29 @@ class Attachment_Manager {
 		// 4. Perform deletion.
 		// Set second parameter to false to move to trash if trash is enabled for media (WordPress default).
 		// Note: Most media configurations delete immediately, but this honors the WP config safely.
+
+		// If this is a theme asset, resolve the real file path first (must stay inside the themes folder).
+		// wp_delete_attachment() only knows about wp-content/uploads/, so a theme file is never removed
+		// by it and the next scan will re-import the same image with a new attachment ID.
+		$theme_file = '';
+		if ( ! empty( $file_path ) && 0 === strpos( $file_path, 'wp-content/themes/' ) ) {
+			$real        = realpath( ABSPATH . ltrim( $file_path, '/' ) );
+			$themes_root = trailingslashit( wp_normalize_path( get_theme_root() ) );
+			if ( $real && 0 === strpos( wp_normalize_path( $real ), $themes_root ) ) {
+				$theme_file = $real;
+			}
+		}
+
 		$result = wp_delete_attachment( $attachment_id, false );
 
 		if ( ! empty( $result ) ) {
+			// WordPress does not remove theme files itself, so delete the physical file too.
+			if ( $theme_file && file_exists( $theme_file ) ) {
+				wp_delete_file( $theme_file );
+				/* translators: %s: file path */
+				Logger::log( sprintf( __( 'Deleted physical theme asset file: %s.', 'codecaste-unused-media-usage-audit' ), $theme_file ), 'info' );
+			}
+
 			/* translators: 1: attachment ID, 2: file name */
 			Logger::log( sprintf( __( 'Successfully deleted attachment %1$d: %2$s.', 'codecaste-unused-media-usage-audit' ), $attachment_id, basename( $file_path ) ), 'info' );
 			// Remove from both legacy option and new table.
