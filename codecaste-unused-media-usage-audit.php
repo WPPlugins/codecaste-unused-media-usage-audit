@@ -3,7 +3,7 @@
  * Plugin Name:       Unused Media Usage Audit by CodeCaste
  * Plugin URI:        https://www.codecaste.com/product/codecaste-unused-media-usage-audit/
  * Description:       Safely identifies potentially unused images in the WordPress Media Library by scanning posts, meta, ACF, WooCommerce, Elementor, and widgets to compile a reference index.
- * Version:           1.3.2
+ * Version:           1.3.4
  * Author:            Code Caste
  * Author URI:        https://codecaste.com
  * License:           GPLv2 or later
@@ -22,7 +22,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Define plugin constants.
-define( 'MEDIA_CLEANUP_SCOUT_VERSION', '1.3.2' );
+define( 'MEDIA_CLEANUP_SCOUT_VERSION', '1.3.4' );
 define( 'MEDIA_CLEANUP_SCOUT_PLUGIN_FILE', __FILE__ );
 define( 'MEDIA_CLEANUP_SCOUT_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MEDIA_CLEANUP_SCOUT_PLUGIN_URL', plugin_dir_url( __FILE__ ) );

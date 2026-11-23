@@ -20,6 +20,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 class Attachment_Manager {
 
 	/**
+	 * Human-readable reason for the most recent failed delete_attachment() call.
+	 *
+	 * @var string
+	 */
+	public static $last_error = '';
+
+	/**
 	 * Get list of potentially unused attachments with pagination details.
 	 *
 	 * @param int $limit  Max records to return.
@@ -152,7 +159,8 @@ class Attachment_Manager {
 		// 1. Verify user capability.
 		if ( ! current_user_can( 'manage_options' ) ) {
 			/* translators: %d: attachment ID */
-			Logger::log( sprintf( __( 'Failed to delete attachment %d: Permission Denied.', 'codecaste-unused-media-usage-audit' ), $attachment_id ), 'error' );
+			self::$last_error = sprintf( __( 'Failed to delete attachment %d: Permission Denied.', 'codecaste-unused-media-usage-audit' ), $attachment_id );
+			Logger::log( self::$last_error, 'error' );
 			return false;
 		}
 
@@ -160,16 +168,25 @@ class Attachment_Manager {
 		$post = get_post( $attachment_id );
 		if ( ! $post || 'attachment' !== $post->post_type ) {
 			/* translators: %d: attachment ID */
-			Logger::log( sprintf( __( 'Failed to delete attachment %d: Attachment not found.', 'codecaste-unused-media-usage-audit' ), $attachment_id ), 'error' );
+			self::$last_error = sprintf( __( 'Failed to delete attachment %d: Attachment not found.', 'codecaste-unused-media-usage-audit' ), $attachment_id );
+			Logger::log( self::$last_error, 'error' );
 			return false;
 		}
 
 		// 3. Live re-check in reference table and real-time database query to ensure it is not referenced.
-		$file_path = get_post_meta( $attachment_id, '_wp_attached_file', true );
-		$is_used   = Reference_Index::is_referenced( $attachment_id, $post->guid, $file_path ) || self::check_live_references( $attachment_id );
-		if ( $is_used ) {
-			/* translators: %d: attachment ID */
-			Logger::log( sprintf( __( 'Aborted deletion of attachment %d: Real-time reference found.', 'codecaste-unused-media-usage-audit' ), $attachment_id ), 'warning' );
+		self::$last_error = '';
+		$file_path        = get_post_meta( $attachment_id, '_wp_attached_file', true );
+		$reason           = '';
+		if ( Reference_Index::is_referenced( $attachment_id, $post->guid, $file_path ) ) {
+			$reason = __( 'found in the scan reference index', 'codecaste-unused-media-usage-audit' );
+		} else {
+			$reason = self::check_live_references( $attachment_id );
+		}
+		if ( '' !== $reason ) {
+			/* translators: 1: attachment ID, 2: reason */
+			$msg = sprintf( __( 'Aborted deletion of attachment %1$d: still referenced (%2$s).', 'codecaste-unused-media-usage-audit' ), $attachment_id, $reason );
+			Logger::log( $msg, 'warning' );
+			self::$last_error = $msg;
 			// Remove from unused list to prevent showing up again.
 			self::remove_from_unused_list( $attachment_id );
 			return false;
@@ -209,7 +226,8 @@ class Attachment_Manager {
 			return true;
 		} else {
 			/* translators: %d: attachment ID */
-			Logger::log( sprintf( __( 'Failed to delete attachment %d: wp_delete_attachment failed.', 'codecaste-unused-media-usage-audit' ), $attachment_id ), 'error' );
+			self::$last_error = sprintf( __( 'Failed to delete attachment %d: WordPress could not delete it (wp_delete_attachment failed).', 'codecaste-unused-media-usage-audit' ), $attachment_id );
+			Logger::log( self::$last_error, 'error' );
 			return false;
 		}
 	}
@@ -217,141 +235,128 @@ class Attachment_Manager {
 	/**
 	 * Verify live database references for a single attachment.
 	 *
-	 * Checks post_parent, postmeta values (Featured images, ACF, WooCommerce),
-	 * post_content for URLs, and options for references in real-time.
+	 * Uses precise matching only (exact IDs, serialized IDs, block/class ID markers and
+	 * URL boundaries) so unrelated numbers or similar file names cannot block deletion.
 	 *
 	 * @param int $attachment_id The attachment ID.
-	 * @return bool True if referenced, false if unused.
+	 * @return string Empty string if unused, otherwise a short description of what references it.
 	 */
 	public static function check_live_references( $attachment_id ) {
 		global $wpdb;
 		$attachment_id = (int) $attachment_id;
+		$id_str        = (string) $attachment_id;
 
-		// 1. Check post_parent.
+		// 1. Posts that use this attachment as their parent (non-attachment posts).
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$parent_check = (int) $wpdb->get_var(
-			$wpdb->prepare( "SELECT COUNT(ID) FROM {$wpdb->posts} WHERE post_parent = %d AND post_type != 'attachment'", $attachment_id )
+		$parent_id = (int) $wpdb->get_var(
+			$wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_parent = %d AND post_type != 'attachment' LIMIT 1", $attachment_id )
 		);
-		if ( $parent_check > 0 ) {
-			return true;
+		if ( $parent_id > 0 ) {
+			/* translators: %d: post ID */
+			return sprintf( __( 'post_parent of post #%d', 'codecaste-unused-media-usage-audit' ), $parent_id );
 		}
 
-		// 2. Check direct ID matches in postmeta (Featured images, custom fields, ACF).
+		// 2. Post meta: exact ID, serialized integer/string ID, or ID inside a comma list.
+		// Meta stored on other attachments is ignored (image optimisers such as Smush, EWWW, ShortPixel
+		// and Imagify keep byte counts and stats there, which can coincidentally equal an ID).
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-		$meta_check = (int) $wpdb->get_var(
+		$meta_row = $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT COUNT(meta_id) FROM {$wpdb->postmeta} 
-				WHERE ( 
-					meta_value = %s 
-					OR meta_value LIKE %s 
-					OR meta_value LIKE %s 
-					OR FIND_IN_SET( %s, meta_value ) > 0 
-				) 
-				AND meta_key NOT IN ('_wp_attached_file', '_wp_attachment_metadata') 
-				AND meta_key NOT LIKE %s 
-				AND meta_key NOT LIKE %s",
-				(string) $attachment_id,
+				"SELECT pm.post_id, pm.meta_key FROM {$wpdb->postmeta} pm
+				INNER JOIN {$wpdb->posts} pp ON pp.ID = pm.post_id
+				WHERE ( pm.meta_value = %s OR pm.meta_value LIKE %s OR pm.meta_value LIKE %s OR FIND_IN_SET( %s, pm.meta_value ) > 0 )
+				AND pp.post_type NOT IN ('attachment', 'revision')
+				AND pm.meta_key NOT IN ('_wp_attached_file', '_wp_attachment_metadata', '_wp_old_slug', '_edit_lock', '_edit_last')
+				AND pm.meta_key NOT LIKE %s
+				AND pm.meta_key NOT LIKE %s
+				AND pm.meta_key NOT LIKE %s
+				AND pm.post_id != %d
+				LIMIT 1",
+				$id_str,
 				'%i:' . $attachment_id . ';%',
-				'%s:' . strlen( $attachment_id ) . ':"' . $attachment_id . '";%',
-				(string) $attachment_id,
-				'_edit%',
-				'_wp_attachment%'
+				'%s:' . strlen( $id_str ) . ':"' . $attachment_id . '";%',
+				$id_str,
+				'\\_wp\\_attachment%',
+				'%smush%',
+				'%smpro%',
+				$attachment_id
 			)
 		);
-		if ( $meta_check > 0 ) {
-			return true;
+		if ( $meta_row ) {
+			/* translators: 1: meta key, 2: post ID */
+			return sprintf( __( 'post meta "%1$s" on post #%2$d', 'codecaste-unused-media-usage-audit' ), $meta_row->meta_key, $meta_row->post_id );
 		}
 
-		// 3. Check for URL references in post content.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$guid = $wpdb->get_var( $wpdb->prepare( "SELECT guid FROM {$wpdb->posts} WHERE ID = %d", $attachment_id ) );
-		if ( ! empty( $guid ) ) {
-			$guid = \MediaCleanupScout\Utils::strip_image_size_suffix( $guid );
-			$file_path = get_post_meta( $attachment_id, '_wp_attached_file', true );
-			if ( empty( $file_path ) ) {
-				$file_path = basename( $guid );
-			}
+		// 3. Post content: URL (with boundary) or explicit block/class/shortcode ID markers.
+		$guid      = $wpdb->get_var( $wpdb->prepare( "SELECT guid FROM {$wpdb->posts} WHERE ID = %d", $attachment_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$file_path = get_post_meta( $attachment_id, '_wp_attached_file', true );
+		if ( empty( $file_path ) && ! empty( $guid ) ) {
+			$file_path = basename( $guid );
+		}
+
+		$url_regex = '';
+		$like      = '';
+		if ( ! empty( $file_path ) ) {
 			$file_path = \MediaCleanupScout\Utils::strip_image_size_suffix( $file_path );
-
 			$info      = pathinfo( $file_path );
-			$base_path = $info['dirname'] !== '.' ? $info['dirname'] . '/' . $info['filename'] : $info['filename'];
+			$base_path = ( '.' !== $info['dirname'] ) ? $info['dirname'] . '/' . $info['filename'] : $info['filename'];
+			$like      = '%' . $wpdb->esc_like( $base_path ) . '%';
+			// base path must be followed by an extension, -scaled, or a -WxH size suffix, not by another word.
+			$url_regex = '#' . preg_quote( $base_path, '#' ) . '(-scaled)?(-\d+x\d+)?\.[A-Za-z0-9]+#i';
+		}
+		$id_regex = '#"id"\s*:\s*' . $attachment_id . '(?!\d)|wp-image-' . $attachment_id . '(?!\d)|\[gallery[^\]]*ids="[^"]*(?<!\d)' . $attachment_id . '(?!\d)|"ids"\s*:\s*\[[^\]]*(?<!\d)' . $attachment_id . '(?!\d)#';
 
-			// Match base_path followed by either a dot (e.g. extension) or dash (e.g. dimensions)
-			$escaped_base = $wpdb->esc_like( $base_path );
-			$escaped_dot  = '%' . $escaped_base . '.%';
-			$escaped_dash = '%' . $escaped_base . '-%';
-			$escaped_guid = '%' . $wpdb->esc_like( $guid ) . '%';
-
+		$candidates = array();
+		if ( '' !== $like ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$content_check = (int) $wpdb->get_var(
+			$candidates = $wpdb->get_results(
 				$wpdb->prepare(
-					"SELECT COUNT(ID) FROM {$wpdb->posts} 
-					WHERE ( post_content LIKE %s OR post_content LIKE %s OR post_content LIKE %s ) 
-					AND post_type != 'attachment'",
-					$escaped_dot,
-					$escaped_dash,
-					$escaped_guid
+					"SELECT ID, post_content FROM {$wpdb->posts} WHERE post_type NOT IN ('attachment','revision') AND post_status != 'trash' AND ( post_content LIKE %s OR post_content LIKE %s ) LIMIT 300",
+					$like,
+					'%' . $wpdb->esc_like( $id_str ) . '%'
 				)
 			);
-			if ( $content_check > 0 ) {
-				return true;
+		} else {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$candidates = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT ID, post_content FROM {$wpdb->posts} WHERE post_type NOT IN ('attachment','revision') AND post_status != 'trash' AND post_content LIKE %s LIMIT 300",
+					'%' . $wpdb->esc_like( $id_str ) . '%'
+				)
+			);
+		}
+		foreach ( (array) $candidates as $row ) {
+			if ( '' !== $url_regex && preg_match( $url_regex, $row->post_content ) ) {
+				/* translators: %d: post ID */
+				return sprintf( __( 'file URL used in content of post #%d', 'codecaste-unused-media-usage-audit' ), $row->ID );
 			}
-
-			// Also check for raw block ID attributes in post content.
-			$id_str = (string) $attachment_id;
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$block_id_check = (int) $wpdb->get_var(
-				$wpdb->prepare(
-					"SELECT COUNT(ID) FROM {$wpdb->posts} 
-					WHERE ( 
-						post_content LIKE %s 
-						OR post_content LIKE %s 
-						OR post_content LIKE %s 
-						OR post_content LIKE %s 
-						OR post_content LIKE %s 
-					) 
-					AND post_type != 'attachment'",
-					'%"id":' . $id_str . '%',
-					'%:' . $id_str . ',%',
-					'%:' . $id_str . '}%',
-					'%[' . $id_str . ']%',
-					'%,' . $id_str . ',%'
-				)
-			);
-			if ( $block_id_check > 0 ) {
-				return true;
+			if ( preg_match( $id_regex, $row->post_content ) ) {
+				/* translators: %d: post ID */
+				return sprintf( __( 'attachment ID used in content of post #%d', 'codecaste-unused-media-usage-audit' ), $row->ID );
 			}
 		}
 
-		// 4. Check options table.
+		// 4. Options: site identity, header/background and widget / theme mod settings.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$options_check = (int) $wpdb->get_var(
+		$option_name = $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT COUNT(option_id) FROM {$wpdb->options} 
-				WHERE ( 
-					option_value = %s 
-					OR option_value LIKE %s 
-					OR option_value LIKE %s 
-					OR FIND_IN_SET( %s, option_value ) > 0 
-				) 
-				AND ( 
-					option_name IN ('custom_logo', 'site_icon', 'header_image', 'background_image') 
-					OR option_name LIKE %s 
-					OR option_name LIKE %s 
-				)",
-				(string) $attachment_id,
+				"SELECT option_name FROM {$wpdb->options}
+				WHERE ( option_value = %s OR option_value LIKE %s OR option_value LIKE %s )
+				AND ( option_name IN ('custom_logo', 'site_icon', 'header_image', 'background_image') OR option_name LIKE %s OR option_name LIKE %s )
+				LIMIT 1",
+				$id_str,
 				'%;i:' . $attachment_id . ';%',
 				'%:"' . $attachment_id . '"%',
-				(string) $attachment_id,
-				'widget\_%',
-				'theme\_mods\_%'
+				'widget\\_%',
+				'theme\\_mods\\_%'
 			)
 		);
-		if ( $options_check > 0 ) {
-			return true;
+		if ( $option_name ) {
+			/* translators: %s: option name */
+			return sprintf( __( 'option "%s"', 'codecaste-unused-media-usage-audit' ), $option_name );
 		}
 
-		return false;
+		return '';
 	}
 
 	/**

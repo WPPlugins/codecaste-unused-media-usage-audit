@@ -4,7 +4,7 @@ Tags: media, images, cleanup, audit, unused media
 Requires at least: 5.6
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.3.2
+Stable tag: 1.3.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -106,6 +106,11 @@ Deactivation clears scan data and scheduled jobs. Uninstalling removes plugin-ma
 1. Dashboard showing scan status, media counts, and potentially unused files ready for review.
 
 == Changelog ==
+
+= 1.3.4 =
+* Clearer delete failure messages in the dashboard.
+* More precise live reference checks to reduce false blocks from image optimizer meta (e.g. Smush).
+* Safer matching for attachment IDs and file URLs in post content.
 
 = 1.3.2 =
 * Scan theme HTML and JSON files for media references (block themes / theme.json).

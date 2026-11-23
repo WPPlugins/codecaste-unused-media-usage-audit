@@ -184,7 +184,8 @@ class Admin {
 		if ( $success ) {
 			wp_send_json_success( array( 'message' => esc_html__( 'Attachment deleted successfully.', 'codecaste-unused-media-usage-audit' ) ) );
 		} else {
-			wp_send_json_error( array( 'message' => esc_html__( 'Failed to delete attachment. It may have been modified or references were found.', 'codecaste-unused-media-usage-audit' ) ) );
+			$reason = \MediaCleanupScout\Attachment_Manager::$last_error;
+			wp_send_json_error( array( 'message' => '' !== $reason ? $reason : esc_html__( 'Failed to delete attachment. Check the activity log for details.', 'codecaste-unused-media-usage-audit' ) ) );
 		}
 	}
 
