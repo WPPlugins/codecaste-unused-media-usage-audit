@@ -246,6 +246,16 @@ class Attachment_Manager {
 		$attachment_id = (int) $attachment_id;
 		$id_str        = (string) $attachment_id;
 
+		// 0. Theme assets: refuse if any theme code file still mentions the image file name.
+		$theme_rel = get_post_meta( $attachment_id, '_wp_attached_file', true );
+		if ( ! empty( $theme_rel ) && 0 === strpos( $theme_rel, 'wp-content/themes/' ) ) {
+			$code_file = \MediaCleanupScout\Scanners\Theme_Files::find_code_reference( $theme_rel );
+			if ( '' !== $code_file ) {
+				/* translators: %s: theme file name */
+				return sprintf( __( 'used in theme file %s', 'codecaste-unused-media-usage-audit' ), $code_file );
+			}
+		}
+
 		// 1. Posts that use this attachment as their parent (non-attachment posts).
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$parent_id = (int) $wpdb->get_var(

@@ -20,6 +20,7 @@ jQuery(document).ready(function($) {
 	let currentPage = 1;
 	let currentOrderBy = 'date';
 	let currentOrder = 'DESC';
+	let currentPerPage = parseInt($('#uic-per-page-select').val(), 10) || 0;
 	let activeRequest = null;
 
 	// -------------------------------------------------------------------------
@@ -60,6 +61,7 @@ jQuery(document).ready(function($) {
 				m: currentMonth,
 				mode: mode,
 				paged: currentPage,
+				per_page: currentPerPage,
 				orderby: currentOrderBy,
 				order: currentOrder
 			},
@@ -159,15 +161,6 @@ jQuery(document).ready(function($) {
 	});
 
 	// -------------------------------------------------------------------------
-	// Mimic native WP Grid View: Auto-submit on dropdown change, no Filter button.
-	// (Previously an inline <script> in dashboard-view.php; moved here so it
-	// loads via the properly enqueued admin.js file instead of an inline tag.)
-	// -------------------------------------------------------------------------
-	$('#filter-by-date').addClass('attachment-filters').on('change', function() {
-		$(this).closest('form').submit();
-	});
-
-	// -------------------------------------------------------------------------
 	// Event Listeners: Date Filtering, Pagination, and Sorting Headers
 	// -------------------------------------------------------------------------
 	$(document).on('click', '#post-query-submit', function(e) {
@@ -176,10 +169,17 @@ jQuery(document).ready(function($) {
 		fetchUnusedFiles();
 	});
 
-	$(document).on('change', '.uic-grid-filters #filter-by-date', function(e) {
+	// Month dropdown (list + grid view) — filter via AJAX, never submit the form.
+	$(document).on('change', '#uic-results-container #filter-by-date', function(e) {
 		e.preventDefault();
 		currentMonth = $(this).val() || '';
 		fetchUnusedFiles();
+	});
+
+	// Items-per-page selector (saved per user on the server).
+	$(document).on('change', '#uic-per-page-select', function() {
+		currentPerPage = parseInt($(this).val(), 10) || 0;
+		fetchUnusedFiles(); // Back to page 1 with the new page size.
 	});
 
 	$(document).on('click', '#uic-results-container th.sortable a, #uic-results-container th.sorted a', function(e) {
@@ -191,12 +191,36 @@ jQuery(document).ready(function($) {
 		fetchUnusedFiles();
 	});
 
+	function getParamFromHref(href, key) {
+		try {
+			return new URL(href, window.location.href).searchParams.get(key);
+		} catch (err) {
+			return null;
+		}
+	}
+
+	function goToPage(page) {
+		currentPage = Math.max(1, parseInt(page, 10) || 1);
+		fetchUnusedFiles(true);
+		const $panel = $('#uic-results-panel');
+		if ($panel.length) {
+			$('html, body').animate({ scrollTop: Math.max(0, $panel.offset().top - 60) }, 150);
+		}
+	}
+
+	// First / previous / next / last links — AJAX only, no page reload.
 	$(document).on('click', '#uic-results-container .tablenav-pages a', function(e) {
 		e.preventDefault();
-		const href = $(this).attr('href') || '';
-		const urlParams = new URLSearchParams(href.split('?')[1]);
-		currentPage = parseInt(urlParams.get('paged'), 10) || 1;
-		fetchUnusedFiles(true);
+		goToPage(getParamFromHref($(this).attr('href') || '', 'paged') || 1);
+	});
+
+	// "Go to page" number box: Enter must not submit the form (full reload).
+	$(document).on('keydown', '#uic-results-container input.current-page', function(e) {
+		if (e.key === 'Enter' || e.which === 13) {
+			e.preventDefault();
+			e.stopPropagation();
+			goToPage($(this).val());
+		}
 	});
 
 	// -------------------------------------------------------------------------
@@ -521,10 +545,14 @@ jQuery(document).ready(function($) {
 	// -------------------------------------------------------------------------
 	$('#uic-results-form').on('submit', function(e) {
 		const form = $(this);
-		const action = form.find('select[name="action"]').val() || form.find('select[name="action2"]').val();
+		const topAction = form.find('select[name="action"]').val();
+		const bottomAction = form.find('select[name="action2"]').val();
+		const action = (topAction && topAction !== '-1') ? topAction : bottomAction;
+
+		// Never let this form do a normal submit (full page reload).
+		e.preventDefault();
 
 		if (action === 'bulk_delete') {
-			e.preventDefault();
 
 			const checked = form.find('input[name="attachments[]"]:checked');
 			if (checked.length === 0) {
@@ -752,5 +780,40 @@ jQuery(document).ready(function($) {
 			}
 		});
 	});
+
+	// Suggested plugins: install from WordPress.org without leaving the page.
+	$(document).on('click', '.uic-install-plugin', function(e) {
+		e.preventDefault();
+		const $btn = $(this);
+		const slug = $btn.data('slug');
+		if (!slug || $btn.prop('disabled') || typeof wp === 'undefined' || !wp.updates) {
+			return;
+		}
+		const origText = $btn.text();
+		$btn.prop('disabled', true).text(codecaste_mcs_vars.plugin_installing);
+
+		wp.updates.installPlugin({
+			slug: slug,
+			success: function(response) {
+				if (response && response.activateUrl) {
+					$btn.replaceWith(
+						$('<a/>', {
+							'class': 'button button-primary uic-suggested-btn',
+							href: response.activateUrl,
+							text: codecaste_mcs_vars.plugin_activate
+						})
+					);
+				} else {
+					$btn.prop('disabled', false).text(origText);
+				}
+			},
+			error: function() {
+				$btn.prop('disabled', false).text(origText);
+				$btn.closest('.uic-suggested-card').find('.uic-suggested-error').remove();
+				$('<p class="uic-suggested-error"/>').text(codecaste_mcs_vars.plugin_failed).insertAfter($btn.closest('.uic-suggested-actions'));
+			}
+		});
+	});
+
 
 });

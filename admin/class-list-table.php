@@ -316,24 +316,76 @@ class List_Table extends \WP_List_Table {
 	}
 
 	/**
+	 * Meta key used to remember the per-page choice for each user.
+	 */
+	const PER_PAGE_META_KEY = 'codecaste_mcs_per_page';
+
+	/**
+	 * Allowed "items per page" choices.
+	 *
+	 * @return int[]
+	 */
+	public static function get_per_page_options() {
+		$options = array( 10, 20, 35, 50, 100, 200 );
+		/**
+		 * Filter the per-page choices shown in the dashboard.
+		 *
+		 * @param int[] $options Allowed values.
+		 */
+		$options = apply_filters( 'codecaste_mcs_per_page_options', $options );
+		return array_values( array_unique( array_filter( array_map( 'absint', (array) $options ) ) ) );
+	}
+
+	/**
+	 * Resolve the items-per-page value.
+	 *
+	 * Priority: explicit request value (saved for the user) > saved user value >
+	 * default (20 for list view, 35 for grid view).
+	 *
+	 * @param string $mode View mode ('list' or 'grid').
+	 * @return int
+	 */
+	public static function get_per_page( $mode = 'list' ) {
+		$allowed = self::get_per_page_options();
+		$user_id = get_current_user_id();
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( isset( $_REQUEST['per_page'] ) ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$requested = absint( wp_unslash( $_REQUEST['per_page'] ) );
+			if ( in_array( $requested, $allowed, true ) ) {
+				if ( $user_id && (int) get_user_meta( $user_id, self::PER_PAGE_META_KEY, true ) !== $requested ) {
+					update_user_meta( $user_id, self::PER_PAGE_META_KEY, $requested );
+				}
+				return $requested;
+			}
+		}
+
+		if ( $user_id ) {
+			$saved = (int) get_user_meta( $user_id, self::PER_PAGE_META_KEY, true );
+			if ( $saved > 0 && in_array( $saved, $allowed, true ) ) {
+				return $saved;
+			}
+		}
+
+		// Grid view shows 7 columns on standard screens. 5 rows * 7 columns = 35 items.
+		return ( 'grid' === $mode ) ? 35 : 20;
+	}
+
+	/**
 	 * Prepare the items for the table.
 	 */
 	public function prepare_items() {
-		// Detect view mode (list or grid) to adjust pagination items per page.
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$mode = isset( $_REQUEST['mode'] ) ? sanitize_key( wp_unslash( $_REQUEST['mode'] ) ) : 'list';
 
-		// Grid view shows 7 columns on standard screens. 5 rows * 7 columns = 35 items.
-		$per_page = ( 'grid' === $mode ) ? 35 : 20;
+		$per_page = max( 1, self::get_per_page( $mode ) );
 
 		$columns  = $this->get_columns();
 		$hidden   = array();
 		$sortable = $this->get_sortable_columns();
 
 		$this->_column_headers = array( $columns, $hidden, $sortable );
-
-		$current_page = $this->get_pagenum();
-		$offset       = ( $current_page - 1 ) * $per_page;
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$orderby = isset( $_GET['orderby'] ) ? sanitize_text_field( wp_unslash( $_GET['orderby'] ) ) : 'date';
@@ -343,15 +395,23 @@ class List_Table extends \WP_List_Table {
 		$m       = isset( $_REQUEST['m'] ) ? (int) $_REQUEST['m'] : 0;
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$search  = isset( $_REQUEST['s'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['s'] ) ) : '';
-		$total_items  = \MediaCleanupScout\Attachment_Manager::get_total_unused_count( $m, $search );
-		$this->items  = \MediaCleanupScout\Attachment_Manager::get_unused_attachments( $per_page, $offset, $orderby, $order, $m, $search );
+
+		$total_items = \MediaCleanupScout\Attachment_Manager::get_total_unused_count( $m, $search );
+		$total_pages = (int) ceil( $total_items / $per_page );
 
 		$this->set_pagination_args(
 			array(
 				'total_items' => $total_items,
 				'per_page'    => $per_page,
-				'total_pages' => ceil( $total_items / $per_page ),
+				'total_pages' => $total_pages,
 			)
 		);
+
+		// get_pagenum() clamps to total_pages once the args above are set, so
+		// deleting the last item of the last page lands on the new last page.
+		$current_page = $this->get_pagenum();
+		$offset       = ( $current_page - 1 ) * $per_page;
+
+		$this->items = \MediaCleanupScout\Attachment_Manager::get_unused_attachments( $per_page, $offset, $orderby, $order, $m, $search );
 	}
 }

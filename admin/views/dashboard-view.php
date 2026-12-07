@@ -88,6 +88,8 @@ $uic_is_first_scan    = ( 'running' === $codecaste_mcs_scan_status && ! $uic_ini
 		<?php endif; ?>
 	</header>
 
+	<?php \MediaCleanupScout\Admin\Suggested_Plugins::render_tabs( 'unused' ); ?>
+
 	<!-- Scanner Status Panel -->
 	<?php
 
@@ -283,6 +285,17 @@ $uic_is_first_scan    = ( 'running' === $codecaste_mcs_scan_status && ! $uic_ini
 
 			<!-- Search controls bar aligned to the right, Delete All button removed -->
 			<div class="uic-results-controls" style="display:flex; justify-content:flex-end; align-items:center; margin-bottom:15px; flex-wrap:wrap; gap:10px;">
+				<div class="uic-per-page-wrapper" style="display:flex; align-items:center; gap:6px;">
+					<label for="uic-per-page-select" style="font-size:13px; color:#50575e;"><?php esc_html_e( 'Items per page:', 'codecaste-unused-media-usage-audit' ); ?></label>
+					<select id="uic-per-page-select" style="height:36px;">
+						<?php
+						$uic_per_page_current = (int) $list_table->get_pagination_arg( 'per_page' );
+						foreach ( \MediaCleanupScout\Admin\List_Table::get_per_page_options() as $uic_pp ) :
+							?>
+							<option value="<?php echo esc_attr( $uic_pp ); ?>" <?php selected( $uic_per_page_current, $uic_pp ); ?>><?php echo esc_html( $uic_pp ); ?></option>
+						<?php endforeach; ?>
+					</select>
+				</div>
 				<div class="uic-search-wrapper" style="position:relative; width:300px; max-width:100%;">
 					<input type="text" id="uic-search-input" placeholder="<?php esc_attr_e( 'Search unused files...', 'codecaste-unused-media-usage-audit' ); ?>" style="width:100%; padding-right:30px; height:36px; border-radius:4px; border:1px solid #8c8f94; box-sizing:border-box;" />
 					<button type="button" id="uic-search-clear" style="position:absolute; right:10px; top:50%; transform:translateY(-50%); background:none; border:none; cursor:pointer; color:#a7aaad; font-size:18px; font-weight:bold; display:none; padding:0; line-height:1;">&times;</button>

@@ -863,3 +863,28 @@
 	display: block !important;
 	text-align: center !important;
 }
+
+/* Suggested plugins card */
+.uic-suggested-section { margin-top: 0; }
+.uic-suggested-grid { display: flex; flex-wrap: wrap; gap: 20px; }
+.uic-suggested-card {
+	background: var(--uic-bg-card);
+	border: 1px solid var(--uic-border-color);
+	border-radius: var(--uic-radius);
+	box-shadow: var(--uic-shadow-sm);
+	padding: 28px 24px;
+	width: 340px;
+	max-width: 100%;
+	box-sizing: border-box;
+	text-align: center;
+}
+.uic-suggested-logo img { width: 128px; height: 128px; object-fit: contain; border-radius: 8px; }
+.uic-suggested-card h3 { margin: 14px 0 8px; font-size: 14px; color: var(--uic-text-main); }
+.uic-suggested-card p { margin: 0 0 18px; font-size: 13px; line-height: 1.5; color: var(--uic-text-muted); }
+.uic-suggested-actions { display: flex; align-items: center; justify-content: center; gap: 16px; flex-wrap: wrap; }
+.uic-suggested-learn { font-size: 13px; }
+.uic-suggested-active { font-weight: 600; color: var(--uic-success); }
+.uic-suggested-error { color: var(--uic-danger); font-size: 12px; margin: 10px 0 0; }
+
+.uic-tabs { margin: 20px 0 24px; }
+.uic-suggested-intro { margin: 0 0 18px; color: var(--uic-text-muted); font-size: 14px; }

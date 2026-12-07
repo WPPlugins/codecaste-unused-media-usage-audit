@@ -131,7 +131,7 @@ class Plugin {
 
 		delete_transient( 'codecaste_mcs_activated' );
 
-		wp_safe_redirect( admin_url( 'tools.php?page=codecaste-unused-media-usage-audit' ) );
+		wp_safe_redirect( admin_url( 'upload.php?page=codecaste-unused-media-usage-audit' ) );
 		exit;
 	}
 }

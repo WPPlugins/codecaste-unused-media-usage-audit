@@ -69,12 +69,12 @@ class Admin {
 	/**
 	 * Register the admin menu page.
 	 *
-	 * Registered as a Tools submenu page rather than a top-level admin menu
-	 * item, per WordPress.org review guidance that utility plugins like this
-	 * one should not use a prominent, high-position top-level menu.
+	 * Registered as a submenu of the Media menu (Media -> Unused Media) rather
+	 * than a top-level admin menu item, per WordPress.org review guidance that
+	 * utility plugins like this one should not use a prominent top-level menu.
 	 */
 	public function register_menu_page() {
-		$this->hook_suffix = add_management_page(
+		$this->hook_suffix = add_media_page(
 			esc_html__( 'Unused Media Usage Audit by CodeCaste', 'codecaste-unused-media-usage-audit' ),
 			esc_html__( 'Unused Media', 'codecaste-unused-media-usage-audit' ),
 			'manage_options',
@@ -109,7 +109,7 @@ class Admin {
 		wp_enqueue_script(
 			'codecaste-mcs-admin-js',
 			MEDIA_CLEANUP_SCOUT_PLUGIN_URL . 'assets/js/admin.js',
-			array( 'jquery', 'media-views', 'media-grid' ),
+			array( 'jquery', 'media-views', 'media-grid', 'updates' ),
 			MEDIA_CLEANUP_SCOUT_VERSION,
 			true
 		);
@@ -134,6 +134,9 @@ class Admin {
 				'run_full_scan_text' => esc_html__( 'Run Full Scan', 'codecaste-unused-media-usage-audit' ),
 				'text_bulk_select'   => esc_html__( 'Bulk select', 'codecaste-unused-media-usage-audit' ),
 				'text_cancel'        => esc_html__( 'Cancel', 'codecaste-unused-media-usage-audit' ),
+				'plugin_installing'  => esc_html__( 'Installing...', 'codecaste-unused-media-usage-audit' ),
+				'plugin_activate'    => esc_html__( 'Activate plugin', 'codecaste-unused-media-usage-audit' ),
+				'plugin_failed'      => esc_html__( 'Install failed. Try again or install from Plugins > Add New.', 'codecaste-unused-media-usage-audit' ),
 				'scan_status'        => \MediaCleanupScout\Scan_Manager::get_status()['status'] ?? 'idle',
 			)
 		);
@@ -146,6 +149,13 @@ class Admin {
 		// Capability check.
 		if ( ! current_user_can( 'manage_options' ) ) {
 			wp_die( esc_html__( 'You do not have sufficient permissions to access this page.', 'codecaste-unused-media-usage-audit' ) );
+		}
+
+		// "More Plugins" tab: no scan data or list table needed.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( isset( $_GET['tab'] ) && 'plugins' === sanitize_key( wp_unslash( $_GET['tab'] ) ) ) {
+			require_once MEDIA_CLEANUP_SCOUT_PLUGIN_DIR . 'admin/views/plugins-view.php';
+			return;
 		}
 
 		// Instantiate list table.

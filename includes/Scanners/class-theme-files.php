@@ -49,11 +49,111 @@ class Theme_Files implements Interface_Scanner {
 			$theme_paths[] = $template_dir;
 		}
 
+		// All real image files in the theme(s), so code references can be matched to them.
+		$theme_assets = self::get_theme_image_files();
+
 		foreach ( $theme_paths as $theme_path ) {
-			$this->scan_directory_recursive( $theme_path, $escaped_base_path, $references );
+			$this->scan_directory_recursive( $theme_path, $escaped_base_path, $references, $theme_assets );
 		}
 
 		return $references;
+	}
+
+
+	/**
+	 * List every static image inside the active theme directories.
+	 *
+	 * @return array[] Each item: 'rel' (path relative to ABSPATH, e.g. wp-content/themes/x/img/a.png),
+	 *                 'name' (lower-case file name).
+	 */
+	public static function get_theme_image_files() {
+		$theme_paths    = array_unique( array_filter( array( get_stylesheet_directory(), get_template_directory() ) ) );
+		$image_ext      = array( 'jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'avif' );
+		$skip_folders   = array( 'node_modules', '.git', 'vendor', 'bower_components' );
+		$abspath        = str_replace( '\\', '/', ABSPATH );
+		$assets         = array();
+
+		foreach ( $theme_paths as $theme_path ) {
+			if ( ! is_dir( $theme_path ) ) {
+				continue;
+			}
+			try {
+				$it = new \RecursiveIteratorIterator(
+					new \RecursiveDirectoryIterator( $theme_path, \RecursiveDirectoryIterator::SKIP_DOTS ),
+					\RecursiveIteratorIterator::SELF_FIRST
+				);
+				foreach ( $it as $f ) {
+					if ( ! $f->isFile() ) {
+						continue;
+					}
+					$full = str_replace( '\\', '/', $f->getPathname() );
+					$sub  = str_replace( str_replace( '\\', '/', $theme_path ), '', $full );
+					foreach ( $skip_folders as $folder ) {
+						if ( false !== strpos( $sub, '/' . $folder . '/' ) ) {
+							continue 2;
+						}
+					}
+					if ( ! in_array( strtolower( $f->getExtension() ), $image_ext, true ) ) {
+						continue;
+					}
+					$assets[] = array(
+						'rel'  => ltrim( str_replace( $abspath, '', $full ), '/' ),
+						'name' => strtolower( $f->getFilename() ),
+					);
+				}
+			} catch ( \Exception $e ) {
+				continue;
+			}
+		}
+		return $assets;
+	}
+
+
+	/**
+	 * Live check: does any theme code file (php/css/js/html/json) mention this theme image's file name?
+	 *
+	 * @param string $rel_path Attachment path relative to ABSPATH (wp-content/themes/...).
+	 * @return string Name of the first theme file that references it, or '' if none does.
+	 */
+	public static function find_code_reference( $rel_path ) {
+		$name = strtolower( basename( (string) $rel_path ) );
+		if ( '' === $name ) {
+			return '';
+		}
+		$theme_paths  = array_unique( array_filter( array( get_stylesheet_directory(), get_template_directory() ) ) );
+		$skip_folders = array( 'node_modules', '.git', 'vendor', 'bower_components' );
+
+		foreach ( $theme_paths as $theme_path ) {
+			if ( ! is_dir( $theme_path ) ) {
+				continue;
+			}
+			try {
+				$it = new \RecursiveIteratorIterator(
+					new \RecursiveDirectoryIterator( $theme_path, \RecursiveDirectoryIterator::SKIP_DOTS ),
+					\RecursiveIteratorIterator::SELF_FIRST
+				);
+				foreach ( $it as $f ) {
+					if ( ! $f->isFile() || ! in_array( strtolower( $f->getExtension() ), array( 'php', 'css', 'js', 'html', 'json' ), true ) ) {
+						continue;
+					}
+					$path = str_replace( '\\', '/', $f->getPathname() );
+					foreach ( $skip_folders as $folder ) {
+						if ( false !== strpos( $path, '/' . $folder . '/' ) ) {
+							continue 2;
+						}
+					}
+					if ( $f->getSize() > 1024 * 1024 ) {
+						continue;
+					}
+					if ( false !== strpos( strtolower( (string) file_get_contents( $f->getPathname() ) ), $name ) ) {
+						return $f->getFilename();
+					}
+				}
+			} catch ( \Exception $e ) {
+				continue;
+			}
+		}
+		return '';
 	}
 
 	/**
@@ -156,7 +256,7 @@ class Theme_Files implements Interface_Scanner {
 	 * @param string $escaped_base_path The escaped uploads folder base path.
 	 * @param array  $references        Accumulator for references.
 	 */
-	private function scan_directory_recursive( $dir, $escaped_base_path, &$references ) {
+	private function scan_directory_recursive( $dir, $escaped_base_path, &$references, $theme_assets = array() ) {
 		if ( ! is_dir( $dir ) ) {
 			return;
 		}
@@ -188,7 +288,7 @@ class Theme_Files implements Interface_Scanner {
 					// html: block theme templates/parts (e.g. templates/*.html, parts/*.html).
 					// json: theme.json (e.g. background images, duotone presets).
 					if ( in_array( $ext, array( 'php', 'css', 'js', 'html', 'json' ), true ) ) {
-						$this->scan_file_content( $file_info->getPathname(), $escaped_base_path, $references );
+						$this->scan_file_content( $file_info->getPathname(), $escaped_base_path, $references, $theme_assets );
 					}
 				}
 			}
@@ -206,7 +306,7 @@ class Theme_Files implements Interface_Scanner {
 	 * @param string $escaped_base_path The escaped uploads folder base path.
 	 * @param array  $references        Accumulator for references.
 	 */
-	private function scan_file_content( $file_path, $escaped_base_path, &$references ) {
+	private function scan_file_content( $file_path, $escaped_base_path, &$references, $theme_assets = array() ) {
 		// Limit to files under 1MB to prevent memory issues.
 		if ( filesize( $file_path ) > 1024 * 1024 ) {
 			return;
@@ -235,19 +335,24 @@ class Theme_Files implements Interface_Scanner {
 			}
 		}
 
-		// Also find theme asset relative image references (e.g. assets/images/filename.jpg, images/filename.png).
-		if ( preg_match_all( '/[a-zA-Z0-9_\-\/]+\.(?:jpg|jpeg|png|gif|webp|svg|avif)/i', $content, $img_matches ) ) {
-			foreach ( $img_matches[0] as $match_img ) {
-				$clean_path = strtok( $match_img, '?#' );
-				// phpcs:disable WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-				$references[] = array(
-					'ref_value'   => $clean_path,
-					'ref_type'    => 'url',
-					'source_type' => 'theme_file',
-					'source_id'   => 0,
-					'meta_key'    => basename( $file_path ),
-				);
-				// phpcs:enable WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+		// Match theme images by file name. Theme code usually builds the URL in PHP, e.g.
+		// get_template_directory_uri() . '/img/logo.png', so only '/img/logo.png' is visible in
+		// the source and a plain path comparison against 'wp-content/themes/x/img/logo.png' fails.
+		// If the file name appears in the code, the image is treated as used (conservative).
+		if ( ! empty( $theme_assets ) ) {
+			$content_lc = strtolower( $content );
+			foreach ( $theme_assets as $asset ) {
+				if ( false !== strpos( $content_lc, $asset['name'] ) ) {
+					// phpcs:disable WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+					$references[] = array(
+						'ref_value'   => $asset['rel'],
+						'ref_type'    => 'url',
+						'source_type' => 'theme_file',
+						'source_id'   => 0,
+						'meta_key'    => basename( $file_path ),
+					);
+					// phpcs:enable WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				}
 			}
 		}
 	}
