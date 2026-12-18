@@ -537,14 +537,15 @@ class Scan_Manager {
 						delete_option( 'codecaste_mcs_temp_unused' );
 						delete_option( 'codecaste_mcs_unused_ids' );
 
-						// Complete scan!
+						// Complete scan! Recalculate storage totals from disk.
+						Unused_Table::flush_storage_cache();
 						$status['status']         = 'completed';
 						$status['current_phase']  = 'classification';
 						$status['last_scan_time'] = time();
 						$status['last_error']     = '';
 
 						/* translators: 1: total images count, 2: in use images count, 3: unused images count */
-						$format = __( 'Scan completed successfully. Total images: %1$d, In Use: %2$d, Potentially Unused: %3$d.', 'codecaste-unused-media-usage-audit' );
+						$format = __( 'Scan completed successfully. Total images: %1$d, In Use: %2$d, Unused: %3$d.', 'codecaste-unused-media-usage-audit' );
 						Logger::log(
 							sprintf(
 								$format,

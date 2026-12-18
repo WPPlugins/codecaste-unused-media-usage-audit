@@ -51,12 +51,13 @@ class Admin {
 	 */
 	private function __construct() {
 		add_action( 'admin_menu', array( $this, 'register_menu_page' ) );
+		// Runs after other plugins have added their menus, so CodeCaste plugins can share one folder.
+		add_action( 'admin_menu', array( Menu_Folder::class, 'group_menus' ), 100000 );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 
 		// Register AJAX callbacks.
 		add_action( 'wp_ajax_codecaste_mcs_delete_image', array( $this, 'ajax_delete_image' ) );
 		add_action( 'wp_ajax_codecaste_mcs_bulk_delete', array( $this, 'ajax_bulk_delete' ) );
-		add_action( 'wp_ajax_codecaste_mcs_get_logs', array( $this, 'ajax_get_logs' ) );
 		add_action( 'wp_ajax_codecaste_mcs_get_stats', array( $this, 'ajax_get_stats' ) );
 		add_action( 'wp_ajax_codecaste_mcs_trigger_rescan', array( $this, 'ajax_trigger_rescan' ) );
 		add_action( 'wp_ajax_codecaste_mcs_resume_scan', array( $this, 'ajax_resume_scan' ) );
@@ -64,6 +65,7 @@ class Admin {
 		add_action( 'wp_ajax_codecaste_mcs_get_unused_files', array( $this, 'ajax_get_unused_files' ) );
 		add_action( 'wp_ajax_codecaste_mcs_delete_all_unused', array( $this, 'ajax_delete_all_unused' ) );
 		add_action( 'wp_ajax_codecaste_mcs_dismiss_cron_notice', array( $this, 'ajax_dismiss_cron_notice' ) );
+		add_action( 'wp_ajax_codecaste_mcs_toggle_menu_folder', array( $this, 'ajax_toggle_menu_folder' ) );
 	}
 
 	/**
@@ -75,7 +77,7 @@ class Admin {
 	 */
 	public function register_menu_page() {
 		$this->hook_suffix = add_media_page(
-			esc_html__( 'Unused Media Usage Audit by CodeCaste', 'codecaste-unused-media-usage-audit' ),
+			esc_html__( 'Unused Media Usage Audit', 'codecaste-unused-media-usage-audit' ),
 			esc_html__( 'Unused Media', 'codecaste-unused-media-usage-audit' ),
 			'manage_options',
 			'codecaste-unused-media-usage-audit',
@@ -89,7 +91,18 @@ class Admin {
 	 * @param string $hook The current admin page hook.
 	 */
 	public function enqueue_assets( $hook ) {
-		if ( $hook !== $this->hook_suffix ) {
+		// The page hook changes when the page is moved into the shared CodeCaste menu folder.
+		$grouped_hook = Menu_Folder::get_page_hook();
+
+		// Match by page slug as well: when the shared "Code Caste" menu was created by another
+		// CodeCaste plugin, its hook prefix can differ from the predicted one, which would leave
+		// this page without its CSS/JS. The slug is the same wherever the page lives in the menu.
+		global $plugin_page;
+		$is_our_page = ( $hook === $this->hook_suffix )
+			|| ( '' !== $grouped_hook && $hook === $grouped_hook )
+			|| ( ! empty( $plugin_page ) && Menu_Folder::PAGE_SLUG === $plugin_page );
+
+		if ( ! $is_our_page ) {
 			return;
 		}
 
@@ -98,7 +111,7 @@ class Admin {
 			'codecaste-mcs-admin-css',
 			MEDIA_CLEANUP_SCOUT_PLUGIN_URL . 'assets/css/admin.css',
 			array(),
-			MEDIA_CLEANUP_SCOUT_VERSION
+			(string) filemtime( MEDIA_CLEANUP_SCOUT_PLUGIN_DIR . 'assets/css/admin.css' )
 		);
 
 		// Enqueue WordPress media scripts.
@@ -110,7 +123,7 @@ class Admin {
 			'codecaste-mcs-admin-js',
 			MEDIA_CLEANUP_SCOUT_PLUGIN_URL . 'assets/js/admin.js',
 			array( 'jquery', 'media-views', 'media-grid', 'updates' ),
-			MEDIA_CLEANUP_SCOUT_VERSION,
+			(string) filemtime( MEDIA_CLEANUP_SCOUT_PLUGIN_DIR . 'assets/js/admin.js' ),
 			true
 		);
 
@@ -143,19 +156,39 @@ class Admin {
 	}
 
 	/**
+	 * AJAX: Switch between the shared "CodeCaste" menu folder and separate menus.
+	 */
+	public function ajax_toggle_menu_folder() {
+		check_ajax_referer( 'codecaste_mcs_rescan_nonce', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => esc_html__( 'Permission denied.', 'codecaste-unused-media-usage-audit' ) ), 403 );
+		}
+
+		if ( ! Menu_Folder::has_multiple_plugins() ) {
+			update_option( Menu_Folder::OPTION_UNGROUP, false );
+			wp_send_json_error( array( 'message' => esc_html__( 'This option requires more than one active CodeCaste plugin.', 'codecaste-unused-media-usage-audit' ) ) );
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified above.
+		$ungroup = ! empty( $_POST['ungroup'] ) && '0' !== sanitize_text_field( wp_unslash( $_POST['ungroup'] ) );
+		update_option( Menu_Folder::OPTION_UNGROUP, $ungroup );
+
+		// After the switch the page lives under Media (separate) or inside the CodeCaste folder (grouped).
+		wp_send_json_success(
+			array(
+				'redirect' => Menu_Folder::get_page_url( ! $ungroup ),
+			)
+		);
+	}
+
+	/**
 	 * Render the primary admin dashboard template.
 	 */
 	public function render_dashboard_page() {
 		// Capability check.
 		if ( ! current_user_can( 'manage_options' ) ) {
 			wp_die( esc_html__( 'You do not have sufficient permissions to access this page.', 'codecaste-unused-media-usage-audit' ) );
-		}
-
-		// "More Plugins" tab: no scan data or list table needed.
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		if ( isset( $_GET['tab'] ) && 'plugins' === sanitize_key( wp_unslash( $_GET['tab'] ) ) ) {
-			require_once MEDIA_CLEANUP_SCOUT_PLUGIN_DIR . 'admin/views/plugins-view.php';
-			return;
 		}
 
 		// Instantiate list table.
@@ -241,20 +274,6 @@ class Admin {
 	}
 
 	/**
-	 * AJAX: Fetch logs.
-	 */
-	public function ajax_get_logs() {
-		check_ajax_referer( 'codecaste_mcs_rescan_nonce', 'nonce' );
-
-		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_send_json_error( array( 'message' => esc_html__( 'Permission denied.', 'codecaste-unused-media-usage-audit' ) ), 403 );
-		}
-
-		$logs = \MediaCleanupScout\Logger::get_logs();
-		wp_send_json_success( $logs );
-	}
-
-	/**
 	 * AJAX: Get current stats for dashboard auto-refresh.
 	 *
 	 * Used to update counters without a full page refresh after save/publish.
@@ -266,21 +285,32 @@ class Admin {
 			wp_send_json_error( array( 'message' => esc_html__( 'Permission denied.', 'codecaste-unused-media-usage-audit' ) ), 403 );
 		}
 
-		$total        = \MediaCleanupScout\Attachment_Manager::get_total_image_count();
-		$unused_count = \MediaCleanupScout\Unused_Table::get_total_count();
-		$in_use       = max( 0, $total - $unused_count );
+		$total         = \MediaCleanupScout\Attachment_Manager::get_total_image_count();
+		$unused_count  = \MediaCleanupScout\Unused_Table::get_total_count();
+		$storage_bytes = \MediaCleanupScout\Unused_Table::get_unused_storage_bytes();
+		$storage_label = $storage_bytes > 0 ? size_format( $storage_bytes, 1 ) : '0 B';
+
+		$total_bytes   = \MediaCleanupScout\Unused_Table::get_total_storage_bytes();
+		$total_label   = $total_bytes > 0 ? size_format( $total_bytes, 1 ) : '0 B';
 
 		$scan_status   = \MediaCleanupScout\Scan_Manager::get_status();
 		$last_auto_scan = (int) get_option( 'codecaste_mcs_last_auto_scan', 0 );
+		$last_scan_ts   = max( $last_auto_scan, (int) ( $scan_status['last_scan_time'] ?? 0 ) );
 
 		wp_send_json_success(
 			array(
-				'total_images'     => $total,
-				'in_use_images'    => $in_use,
-				'unused_images'    => $unused_count,
-				'scan_status'      => $scan_status['status'] ?? 'idle',
-				'last_auto_scan'   => $last_auto_scan,
-				'last_scan_error'  => $scan_status['last_error'] ?? '',
+				'total_images'             => $total,
+				'unused_images'            => $unused_count,
+				'unused_storage_formatted' => $storage_label,
+				'total_storage_formatted'  => $total_label,
+				'scan_status'              => $scan_status['status'] ?? 'idle',
+				'last_auto_scan'           => $last_auto_scan,
+				'last_scan_label'          => $last_scan_ts > 0 ? sprintf(
+					/* translators: %s is the formatted date and time */
+					__( 'Last successful scan: %s', 'codecaste-unused-media-usage-audit' ),
+					wp_date( get_option( 'date_format' ) . ', ' . get_option( 'time_format' ), $last_scan_ts )
+				) : '',
+				'last_scan_error'          => $scan_status['last_error'] ?? '',
 			)
 		);
 	}
@@ -404,7 +434,7 @@ class Admin {
 		if ( 'grid' === $mode ) {
 			$items = $list_table->items;
 			if ( empty( $items ) ) {
-				echo '<p>' . esc_html__( 'No unused files found. Great — your media library looks clean!', 'codecaste-unused-media-usage-audit' ) . '</p>';
+				echo '<p>' . esc_html( \MediaCleanupScout\Admin\List_Table::get_no_items_message() ) . '</p>';
 			} else {
 				?>
 				<!-- Grid View Filter Bar -->
@@ -416,7 +446,7 @@ class Admin {
 						</select>
 						<input type="submit" id="doaction" class="button action" value="<?php esc_attr_e( 'Apply', 'codecaste-unused-media-usage-audit' ); ?>">
 					</div>
-					<?php $list_table->display_months_dropdown(); ?>
+					<div class="uic-date-filter"><?php $list_table->display_months_dropdown(); ?></div>
 					<button type="button" class="button media-button select-mode-toggle-button uic-bulk-select-btn" id="uic-bulk-select-btn"><?php esc_html_e( 'Bulk select', 'codecaste-unused-media-usage-audit' ); ?></button>
 				</div>
 				<?php

@@ -104,8 +104,9 @@ class Attachment_Manager {
 
 		// File Size.
 		$size_formatted = __( 'Unknown', 'codecaste-unused-media-usage-audit' );
-		if ( ! empty( $file ) && file_exists( $file ) ) {
-			$size_bytes = filesize( $file );
+		$resolved_file = Unused_Table::resolve_attachment_path( $attachment_id );
+		if ( $resolved_file ) {
+			$size_bytes = filesize( $resolved_file );
 			if ( $size_bytes > 0 ) {
 				$size_formatted = size_format( $size_bytes );
 			}

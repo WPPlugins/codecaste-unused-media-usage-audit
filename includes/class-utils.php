@@ -205,11 +205,24 @@ class Utils {
 			'brand',
 			'upload',
 			'src',
+			'screenshot',
+			'snapshot',
+			'poster',
+			'hero',
+			'featured',
+			'header',
 		);
 		foreach ( $positive_keywords as $keyword ) {
 			if ( strpos( $key_lower, $keyword ) !== false ) {
 				return true;
 			}
+		}
+
+		// 3b. Keys that end in "id" / "ids" (e.g. "_ccst_screenshot_id", "my_media_ids") normally hold object IDs.
+		// The scanner later keeps only values that are real image attachments, so a wrong guess here
+		// can only make an image look "used" (safe), never cause a wrongful deletion.
+		if ( preg_match( '/(?:^|[_\-\[])ids?\]?$/', $key_lower ) ) {
+			return true;
 		}
 
 		// 4. Inspect ACF fields if active or available in DB.

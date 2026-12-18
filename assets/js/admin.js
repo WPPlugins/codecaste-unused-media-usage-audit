@@ -67,10 +67,10 @@ jQuery(document).ready(function($) {
 			},
 			success: function(resp) {
 				activeRequest = null;
-				if (!silent) {
-					$('#uic-ajax-spinner').hide();
-					$container.css('opacity', '1');
-				}
+				// Always clear the loading state: a silent refresh may have aborted
+				// a visible one, and the visible one never gets to hide its spinner.
+				$('#uic-ajax-spinner').hide();
+				$container.css('opacity', '1');
 
 				if (resp && resp.success) {
 					const data = resp.data || {};
@@ -114,10 +114,8 @@ jQuery(document).ready(function($) {
 					return;
 				}
 				activeRequest = null;
-				if (!silent) {
-					$('#uic-ajax-spinner').hide();
-					$container.css('opacity', '1');
-				}
+				$('#uic-ajax-spinner').hide();
+				$container.css('opacity', '1');
 				$container.html('<div class="notice notice-error"><p>Unable to load unused files. Please try again.</p></div>');
 			}
 		});
@@ -268,20 +266,16 @@ jQuery(document).ready(function($) {
 	// Auto-refresh dashboard counters (in sync with background scans)
 	// -------------------------------------------------------------------------
 	const $statTotal  = $('#uic-stat-total-images');
-	const $statInUse  = $('#uic-stat-in-use');
 	const $statUnused = $('#uic-stat-unused');
-	const $unusedBadge = $('.uic-count-badge');
 
 	let initialStats = {
 		total: 0,
-		inUse: 0,
 		unused: 0
 	};
 
-	if ($statTotal.length && $statInUse.length && $statUnused.length) {
+	if ($statTotal.length && $statUnused.length) {
 		initialStats = {
 			total: parseInt($statTotal.text(), 10) || 0,
-			inUse: parseInt($statInUse.text(), 10) || 0,
 			unused: parseInt($statUnused.text(), 10) || 0
 		};
 
@@ -309,8 +303,24 @@ jQuery(document).ready(function($) {
 			statsPollTimer = setTimeout( refreshDashboardStats, delay );
 		}
 
+		let refreshQueued = false;
+
+		function setStat( $el, value ) {
+			const text = String( value );
+			if ( ! $el.length || $el.text() === text ) {
+				return;
+			}
+			$el.text( text ).removeClass( 'uic-stat-flash' );
+			// Force reflow so the highlight animation restarts.
+			void $el[0].offsetWidth;
+			$el.addClass( 'uic-stat-flash' );
+		}
+
 		function refreshDashboardStats() {
 			if ( isPolling ) {
+				// A request is already in flight (it may predate the change that
+				// triggered this call), so run once more as soon as it finishes.
+				refreshQueued = true;
 				return;
 			}
 			isPolling = true;
@@ -328,18 +338,15 @@ jQuery(document).ready(function($) {
 					const data = resp.data || {};
 					const nextStats = {
 						total: parseInt(data.total_images, 10) || 0,
-						inUse: parseInt(data.in_use_images, 10) || 0,
 						unused: parseInt(data.unused_images, 10) || 0
 					};
 
 					// Refresh the grid list dynamically instead of reloading page.
 					if (
 						nextStats.total !== initialStats.total ||
-						nextStats.inUse !== initialStats.inUse ||
 						nextStats.unused !== initialStats.unused
 					) {
 						initialStats.total = nextStats.total;
-						initialStats.inUse = nextStats.inUse;
 						initialStats.unused = nextStats.unused;
 						
 						const isSearchFocused = $('#uic-search-input').is(':focus');
@@ -349,18 +356,18 @@ jQuery(document).ready(function($) {
 						}
 					}
 
-					$statTotal.text(nextStats.total);
-					$statInUse.text(nextStats.inUse);
-					$statUnused.text(nextStats.unused);
-
-					if ($unusedBadge.length) {
-						if (nextStats.unused > 0) {
-							$unusedBadge.text(nextStats.unused).show();
-						} else {
-							$unusedBadge.hide();
-						}
+					if (typeof data.last_scan_label === 'string' && data.last_scan_label) {
+						$('#uic-last-scan-recency').text(data.last_scan_label);
 					}
-
+					setStat($statTotal, nextStats.total);
+					setStat($statUnused, nextStats.unused);
+					$('#uic-heading-count').text(nextStats.unused);
+					if (typeof data.total_storage_formatted === 'string') {
+						setStat($('#uic-stat-total-storage'), data.total_storage_formatted);
+					}
+					if (typeof data.unused_storage_formatted === 'string') {
+						setStat($('#uic-stat-storage'), data.unused_storage_formatted);
+					}
 					// Keep polling for as long as the dashboard is open. Speed
 					// up while any scan (full rescan OR a background
 					// per-post/attachment/term/user auto-scan) is active, and
@@ -374,6 +381,10 @@ jQuery(document).ready(function($) {
 				},
 				complete: function() {
 					isPolling = false;
+					if ( refreshQueued ) {
+						refreshQueued = false;
+						refreshDashboardStats();
+					}
 				}
 			});
 		}
@@ -394,6 +405,12 @@ jQuery(document).ready(function($) {
 			if ( ! document.hidden ) {
 				refreshDashboardStats();
 			}
+		} );
+
+		// Refresh the counters and storage figures immediately after a delete
+		// (single, bulk or Delete All) instead of waiting for the next poll.
+		$( document ).on( 'uic:refresh-stats', function() {
+			refreshDashboardStats();
 		} );
 	}
 
@@ -508,7 +525,8 @@ jQuery(document).ready(function($) {
 			return;
 		}
 
-		link.text(codecaste_mcs_vars.deleting_text).addClass('disabled');
+		const originalHtml = link.html();
+		link.prop('disabled', true).addClass('disabled').text(codecaste_mcs_vars.deleting_text);
 
 		$.ajax({
 			url: codecaste_mcs_vars.ajax_url,
@@ -521,20 +539,22 @@ jQuery(document).ready(function($) {
 			success: function(response) {
 				if (response.success) {
 					if (row.length) {
+						$(document).trigger('uic:refresh-stats');
 						row.css('background-color', '#ffe3e3').fadeOut(500, function() {
 							row.remove();
 							fetchUnusedFiles(true);
 						});
 					} else {
+						$(document).trigger('uic:refresh-stats');
 						fetchUnusedFiles(true);
 					}
 				} else {
-					link.text('Delete Permanently').removeClass('disabled');
+					link.prop('disabled', false).removeClass('disabled').html(originalHtml);
 					alert(response.data ? response.data.message : 'Deletion failed.');
 				}
 			},
 			error: function() {
-				link.text('Delete Permanently').removeClass('disabled');
+				link.prop('disabled', false).removeClass('disabled').html(originalHtml);
 				alert('A connection error occurred during deletion.');
 			}
 		});
@@ -581,6 +601,7 @@ jQuery(document).ready(function($) {
 				},
 				success: function(response) {
 					if (response.success) {
+						$(document).trigger('uic:refresh-stats');
 						alert(response.data.message);
 						fetchUnusedFiles(true);
 					} else {
@@ -625,6 +646,7 @@ jQuery(document).ready(function($) {
 			success: function(resp) {
 				btn.prop('disabled', false).text('Delete All');
 				if (resp && resp.success) {
+					$(document).trigger('uic:refresh-stats');
 					alert(resp.data.message);
 					fetchUnusedFiles();
 				} else {
@@ -816,4 +838,74 @@ jQuery(document).ready(function($) {
 	});
 
 
+});
+
+
+// -------------------------------------------------------------------------
+// Instant tab switching (no page reload)
+// -------------------------------------------------------------------------
+jQuery(function($) {
+	const $tabs = $('.uic-tabs .nav-tab[data-uic-tab]');
+	if (!$tabs.length || !$('#uic-panel-plugins').length) {
+		return;
+	}
+
+	function showTab(tab) {
+		$tabs.removeClass('nav-tab-active').filter('[data-uic-tab="' + tab + '"]').addClass('nav-tab-active');
+		$('.uic-unused-only').toggleClass('uic-tab-hidden', tab !== 'unused');
+		$('#uic-panel-plugins').toggleClass('uic-tab-hidden', tab !== 'plugins');
+	}
+
+	const initialTab = new URLSearchParams(window.location.search).get('tab') === 'plugins' ? 'plugins' : 'unused';
+	showTab(initialTab);
+
+	$tabs.on('click', function(e) {
+		// Let ctrl/cmd/middle-click open in a new tab as usual.
+		if (e.ctrlKey || e.metaKey || e.shiftKey || e.which === 2) {
+			return;
+		}
+		e.preventDefault();
+		const tab = $(this).data('uic-tab');
+		showTab(tab);
+		if (window.history && history.replaceState) {
+			history.replaceState(null, '', this.href);
+		}
+	});
+});
+
+
+// -------------------------------------------------------------------------
+// "Separate Menus" switch (CodeCaste menu folder)
+// -------------------------------------------------------------------------
+jQuery(function($) {
+	$(document).on('change', '#uic-toggle-menu-folder', function() {
+		const $box = $(this);
+		if (typeof codecaste_mcs_vars === 'undefined') {
+			return;
+		}
+		$box.prop('disabled', true);
+		$.ajax({
+			url: codecaste_mcs_vars.ajax_url,
+			type: 'POST',
+			dataType: 'json',
+			data: {
+				action: 'codecaste_mcs_toggle_menu_folder',
+				nonce: codecaste_mcs_vars.rescan_nonce,
+				ungroup: $box.is(':checked') ? '1' : '0'
+			},
+			success: function(resp) {
+				if (resp && resp.success && resp.data && resp.data.redirect) {
+					// Reload on the page's new location so the sidebar menu updates.
+					window.location.href = resp.data.redirect;
+					return;
+				}
+				$box.prop('checked', !$box.is(':checked')).prop('disabled', false);
+				alert(resp && resp.data && resp.data.message ? resp.data.message : 'Unable to change the menu setting.');
+			},
+			error: function() {
+				$box.prop('checked', !$box.is(':checked')).prop('disabled', false);
+				alert('A connection error occurred.');
+			}
+		});
+	});
 });

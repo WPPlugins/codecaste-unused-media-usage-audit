@@ -35,11 +35,14 @@ delete_option( 'codecaste_mcs_unused_ids' );
 delete_option( 'codecaste_mcs_temp_unused' );
 delete_option( 'codecaste_mcs_initial_scan_completed' );
 delete_option( 'codecaste_mcs_last_auto_scan' );
+delete_option( 'codecaste_mcs_ungroup_menus' );
 
 // 3. Delete transients.
 delete_transient( 'codecaste_mcs_full_rescan_queued' );
 delete_transient( 'codecaste_mcs_resume_scan_queued' );
 delete_transient( 'codecaste_mcs_activated' );
+delete_transient( 'codecaste_mcs_storage_stats' );
+delete_transient( 'codecaste_mcs_codecaste_plugins' );
 
 // 4. Clear all plugin cron hooks.
 wp_clear_scheduled_hook( 'codecaste_mcs_process_post_scan' );

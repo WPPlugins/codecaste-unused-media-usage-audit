@@ -2,9 +2,9 @@
 Contributors: codecaste
 Tags: unused media, media library, media cleaner, cleanup, images
 Requires at least: 5.6
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.3.5
+Stable tag: 1.3.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -49,7 +49,13 @@ WordPress's standard attachment deletion API is used for Media Library attachmen
 
 After activation, the plugin starts an initial background scan. Full scans run in batches to process supported reference sources. You can also run a full scan manually or perform targeted re-scans after site changes.
 
-Open **Media -> Unused Media** to view scan status and manage the results. If WP-Cron is unreliable, configure a server cron job to execute `wp-cron.php` or keep the dashboard open during scanning.
+Open **Media -> Unused Media** to view scan status and manage the results. If you run two or more CodeCaste plugins, the page moves into a shared **CodeCaste** menu instead (see below). If WP-Cron is unreliable, configure a server cron job to execute `wp-cron.php` or keep the dashboard open during scanning.
+
+### One combined CodeCaste menu
+
+When two or more CodeCaste plugins are active on the same site, their admin menus are combined into a single **CodeCaste** menu in the sidebar instead of each plugin adding its own item. Unused Media Usage Audit moves from **Media -> Unused Media** into that menu automatically, and joins the existing CodeCaste menu if another CodeCaste plugin already created it.
+
+Prefer the normal menu locations? Turn on the **Separate Menus** switch at the bottom of the plugin page (hover the "!" icon next to it for a short explanation). It needs two or more active CodeCaste plugins to have any effect. With only one CodeCaste plugin active, nothing changes and the page stays under **Media**.
 
 ### Important safety information
 
@@ -61,7 +67,7 @@ Review each file before deleting it and create a complete website backup first, 
 
 1. Upload the plugin to the `/wp-content/plugins/` directory, or install it through the WordPress Plugins screen.
 2. Activate **Unused Media Usage Audit by CodeCaste** from the Plugins screen.
-3. Open **Media -> Unused Media**.
+3. Open **Media -> Unused Media**. If two or more CodeCaste plugins are active, open **CodeCaste -> Unused Media** instead.
 4. Allow the initial background scan to complete, then review the results.
 
 == How It Works ==
@@ -104,6 +110,9 @@ The plugin can scan eligible custom database tables when detectable local upload
 = Why can a file that is still being used appear as Potentially Unused? =
 Some sites generate media URLs dynamically or store references in external services, CDN or offloaded media systems, unsupported database formats, plugin source files, or custom integrations. These references may not be detected by the plugin.
 
+= Why is Unused Media under a "CodeCaste" menu instead of Media? =
+When two or more CodeCaste plugins are active, all of them are grouped under one CodeCaste menu to keep the sidebar tidy. Turn on **Separate Menus** at the bottom of the plugin page to move each plugin back to its normal location. With only one CodeCaste plugin active, Unused Media stays under **Media**.
+
 = Does the plugin scan again after I update my website? =
 You can run a full scan to rebuild the reference index or run targeted re-scans after supported site changes. A full scan also starts automatically after plugin activation.
 
@@ -132,13 +141,32 @@ Developers can add custom reference scanners using the `media_cleanup_scout_addi
 
 The plugin stores its scan index, results, logs, settings, and scan state in plugin-managed data.
 
-Deactivation clears scan data and scheduled jobs. Uninstalling removes plugin-managed data and settings.
+Deactivation clears scan data and scheduled jobs. Uninstalling removes plugin-managed data and settings, including the Separate Menus preference.
 
 == Screenshots ==
 
 1. Dashboard showing scan status, media counts, and potentially unused files ready for review.
 
 == Changelog ==
+
+= 1.3.6 =
+* New dashboard layout: combined "Total Media | Unused Media" and "Total Space | Space to Free" cards, with disk-space totals for your media library and for unused files.
+* "Run Full Scan" moved next to the page title; the status box now appears only while a scan is running or has failed.
+* "Last successful scan" now shows the date and time and updates live.
+* Delete is now a button in its own Action column in the results list.
+* Clearer empty-state messages for searches, date filters, and a clean library.
+* "More Plugins" tab now switches instantly without reloading the page.
+* WordPress and third-party admin notices now display above the plugin screen.
+* Disk-space totals are now cached and update instantly when you delete media or when scan results change, so large libraries load faster.
+* Total Media, Unused Media, Total Space and Space to Free now update immediately after deleting files, with a brief highlight on the changed value.
+* New: when two or more CodeCaste plugins are active, their menus are combined into one shared "CodeCaste" menu, and Unused Media moves into it from Media. It joins the folder if another CodeCaste plugin already created it.
+* New "Separate Menus" switch on the plugin page to go back to normal menu locations.
+* The "Separate Menus" switch is now at the bottom of the plugin page, with a "!" help icon that explains what it does.
+* Fixed: images referenced by meta keys such as "_ccst_screenshot_id" (any key ending in "id" or "ids", plus keys containing "screenshot", "snapshot", "poster", "hero", "featured" or "header") are no longer listed as unused.
+* Fixed: the "Loading..." message no longer stays on screen after deleting an image.
+* Fixed: the plugin page now keeps its styling and scripts when it sits inside a "Code Caste" menu created by another CodeCaste plugin.
+* Removed unused code and styles left over from earlier dashboard layouts.
+* Tested up to WordPress 7.2.
 
 = 1.3.5 =
 * Theme images are now matched by file name against theme code, so images printed via get_template_directory_uri() or get_stylesheet_directory_uri() are no longer reported as unused.

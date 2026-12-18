@@ -87,6 +87,11 @@ class Unused_Table {
 				),
 				array( '%d', '%s', '%s', '%s', '%s' )
 			);
+
+			// A newly indexed unused file adds to the "space to free" total.
+			if ( $result ) {
+				self::adjust_storage_cache( $attachment_id, 0, 1 );
+			}
 		}
 
 		return false !== $result;
@@ -115,6 +120,11 @@ class Unused_Table {
 			array( 'attachment_id' => $attachment_id ),
 			array( '%d' )
 		);
+
+		// A removed unused row (deleted, or now in use) lowers "space to free".
+		if ( $result ) {
+			self::adjust_storage_cache( $attachment_id, 0, -1 );
+		}
 
 		return false !== $result;
 	}
@@ -225,6 +235,7 @@ class Unused_Table {
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$wpdb->query( "TRUNCATE TABLE {$table}" );
+		self::reset_unused_storage_cache();
 
 		if ( ! empty( $wpdb->last_error ) ) {
 			Logger::log(
@@ -295,6 +306,234 @@ class Unused_Table {
 			if ( $id > 0 ) {
 				self::upsert_unused( $id );
 			}
+		}
+	}
+
+	/**
+	 * Transient key holding the cached storage totals.
+	 */
+	const STORAGE_CACHE_KEY = 'codecaste_mcs_storage_stats';
+
+	/**
+	 * How long the storage totals stay cached (seconds). The cache is also kept
+	 * up to date incrementally as files are added, deleted or (un)marked unused,
+	 * so this is only a safety net against drift.
+	 */
+	const STORAGE_CACHE_TTL = HOUR_IN_SECONDS;
+
+	/**
+	 * Get cached disk-usage totals for the media library.
+	 *
+	 * File sizes are read from disk only on a cache miss, in a single pass over
+	 * all attachments (unused files are a subset of that pass).
+	 *
+	 * @return array{total:int,unused:int} Totals in bytes.
+	 */
+	public static function get_storage_stats() {
+		$cached = get_transient( self::STORAGE_CACHE_KEY );
+		if ( is_array( $cached ) && isset( $cached['total'], $cached['unused'] ) ) {
+			return array(
+				'total'  => (int) $cached['total'],
+				'unused' => (int) $cached['unused'],
+			);
+		}
+
+		global $wpdb;
+		$table = self::get_table_name();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$all_ids = $wpdb->get_col( "SELECT ID FROM {$wpdb->posts} WHERE post_type = 'attachment'" );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+		$unused_ids = array_flip( array_map( 'intval', (array) $wpdb->get_col( "SELECT attachment_id FROM {$table} WHERE status = 'unused'" ) ) );
+
+		$total_bytes  = 0;
+		$unused_bytes = 0;
+
+		foreach ( (array) $all_ids as $id ) {
+			$id   = (int) $id;
+			$file = self::resolve_attachment_path( $id );
+			if ( ! $file ) {
+				continue;
+			}
+			$size = filesize( $file );
+			if ( false === $size ) {
+				continue;
+			}
+			$total_bytes += (int) $size;
+			if ( isset( $unused_ids[ $id ] ) ) {
+				$unused_bytes += (int) $size;
+			}
+		}
+
+		$stats = array(
+			'total'  => $total_bytes,
+			'unused' => $unused_bytes,
+		);
+
+		set_transient( self::STORAGE_CACHE_KEY, $stats, self::STORAGE_CACHE_TTL );
+
+		return $stats;
+	}
+
+	/**
+	 * Calculate total disk space (in bytes) used by all unused attachments.
+	 *
+	 * @return int Total size in bytes.
+	 */
+	public static function get_unused_storage_bytes() {
+		$stats = self::get_storage_stats();
+		return $stats['unused'];
+	}
+
+	/**
+	 * Calculate total disk space (in bytes) used by all media attachments.
+	 *
+	 * @return int Total size in bytes.
+	 */
+	public static function get_total_storage_bytes() {
+		$stats = self::get_storage_stats();
+		return $stats['total'];
+	}
+
+	/**
+	 * Discard the cached storage totals so they are recalculated on next use.
+	 *
+	 * Safe to use as a WordPress action or filter callback: it returns its
+	 * first argument unchanged.
+	 *
+	 * @param mixed $passthrough Optional value to hand back (filter usage).
+	 * @return mixed The value passed in.
+	 */
+	public static function flush_storage_cache( $passthrough = null ) {
+		delete_transient( self::STORAGE_CACHE_KEY );
+		return $passthrough;
+	}
+
+	/**
+	 * Resolve an attachment's real file path on disk.
+	 *
+	 * Normal uploads resolve through get_attached_file(). Theme assets are
+	 * stored relative to the site root / wp-content (not /uploads/), so they
+	 * need an extra lookup.
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 * @return string|false Absolute path, or false if the file is missing.
+	 */
+	public static function resolve_attachment_path( $attachment_id ) {
+		$attachment_id = (int) $attachment_id;
+		$file          = get_attached_file( $attachment_id );
+		if ( $file && file_exists( $file ) ) {
+			return $file;
+		}
+
+		$rel = get_post_meta( $attachment_id, '_wp_attached_file', true );
+		if ( ! $rel ) {
+			return false;
+		}
+		$rel = ltrim( $rel, '/' );
+
+		$candidates = array();
+		if ( 0 === strpos( $rel, 'wp-content/' ) ) {
+			$candidates[] = ABSPATH . $rel;
+			$candidates[] = dirname( WP_CONTENT_DIR ) . '/' . $rel;
+		} elseif ( 0 === strpos( $rel, 'themes/' ) ) {
+			$candidates[] = WP_CONTENT_DIR . '/' . $rel;
+		}
+
+		foreach ( $candidates as $candidate ) {
+			if ( file_exists( $candidate ) ) {
+				return $candidate;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Size in bytes of an attachment's original file (0 if missing).
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 * @return int
+	 */
+	private static function get_attachment_file_size( $attachment_id ) {
+		$file = self::resolve_attachment_path( (int) $attachment_id );
+		if ( ! $file ) {
+			return 0;
+		}
+		$size = filesize( $file );
+		return false === $size ? 0 : (int) $size;
+	}
+
+	/**
+	 * Update the cached totals by one attachment's file size, so the dashboard
+	 * reflects a change instantly without re-reading every file on disk.
+	 * Does nothing when no cache exists (the next read recalculates anyway).
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 * @param int $total_sign    +1 / -1 / 0: change to the total-space figure.
+	 * @param int $unused_sign   +1 / -1 / 0: change to the space-to-free figure.
+	 * @return void
+	 */
+	public static function adjust_storage_cache( $attachment_id, $total_sign, $unused_sign ) {
+		$cached = get_transient( self::STORAGE_CACHE_KEY );
+		if ( ! is_array( $cached ) || ! isset( $cached['total'], $cached['unused'] ) ) {
+			return;
+		}
+
+		$size = self::get_attachment_file_size( $attachment_id );
+		if ( $size <= 0 ) {
+			return;
+		}
+
+		set_transient(
+			self::STORAGE_CACHE_KEY,
+			array(
+				'total'  => max( 0, (int) $cached['total'] + ( $total_sign * $size ) ),
+				'unused' => max( 0, (int) $cached['unused'] + ( $unused_sign * $size ) ),
+			),
+			self::STORAGE_CACHE_TTL
+		);
+	}
+
+	/**
+	 * Hook: a new attachment was uploaded.
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 * @return void
+	 */
+	public static function on_attachment_added( $attachment_id ) {
+		self::adjust_storage_cache( $attachment_id, 1, 0 );
+	}
+
+	/**
+	 * Hook: an attachment is about to be deleted (its file still exists here).
+	 * Only the total is adjusted; the unused figure is adjusted by
+	 * remove_unused() when the attachment's unused row is removed.
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 * @return void
+	 */
+	public static function on_attachment_deleting( $attachment_id ) {
+		self::adjust_storage_cache( $attachment_id, -1, 0 );
+	}
+
+	/**
+	 * Set the cached "space to free" figure to zero (the unused index was cleared).
+	 *
+	 * @return void
+	 */
+	private static function reset_unused_storage_cache() {
+		$cached = get_transient( self::STORAGE_CACHE_KEY );
+		if ( is_array( $cached ) && isset( $cached['total'] ) ) {
+			set_transient(
+				self::STORAGE_CACHE_KEY,
+				array(
+					'total'  => (int) $cached['total'],
+					'unused' => 0,
+				),
+				self::STORAGE_CACHE_TTL
+			);
 		}
 	}
 }

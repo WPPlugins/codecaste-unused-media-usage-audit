@@ -67,6 +67,11 @@ class Plugin {
 		// Filter attachment URLs so theme assets outside uploads directory resolve to their true URL.
 		add_filter( 'wp_get_attachment_url', array( $this, 'filter_attachment_url' ), 10, 2 );
 
+		// Keep the cached disk-space totals accurate when media files change.
+		add_action( 'add_attachment', array( 'MediaCleanupScout\\Unused_Table', 'on_attachment_added' ) );
+		add_action( 'delete_attachment', array( 'MediaCleanupScout\\Unused_Table', 'on_attachment_deleting' ) );
+		add_filter( 'update_attached_file', array( 'MediaCleanupScout\\Unused_Table', 'flush_storage_cache' ) );
+
 		// Load administrative functionality only in the admin dashboard.
 		if ( is_admin() ) {
 			\MediaCleanupScout\Admin\Admin::get_instance();
@@ -131,7 +136,7 @@ class Plugin {
 
 		delete_transient( 'codecaste_mcs_activated' );
 
-		wp_safe_redirect( admin_url( 'upload.php?page=codecaste-unused-media-usage-audit' ) );
+		wp_safe_redirect( \MediaCleanupScout\Admin\Menu_Folder::get_page_url() );
 		exit;
 	}
 }

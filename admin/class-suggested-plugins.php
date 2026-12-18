@@ -62,7 +62,7 @@ class Suggested_Plugins {
 	 * @return string
 	 */
 	public static function tab_url( $tab ) {
-		$url = admin_url( 'upload.php?page=codecaste-unused-media-usage-audit' );
+		$url = Menu_Folder::get_page_url();
 		return 'plugins' === $tab ? add_query_arg( 'tab', 'plugins', $url ) : $url;
 	}
 
@@ -74,10 +74,10 @@ class Suggested_Plugins {
 	public static function render_tabs( $active ) {
 		?>
 		<h2 class="nav-tab-wrapper uic-tabs">
-			<a href="<?php echo esc_url( self::tab_url( 'unused' ) ); ?>" class="nav-tab <?php echo 'unused' === $active ? 'nav-tab-active' : ''; ?>">
+			<a href="<?php echo esc_url( self::tab_url( 'unused' ) ); ?>" data-uic-tab="unused" class="nav-tab <?php echo 'unused' === $active ? 'nav-tab-active' : ''; ?>">
 				<?php esc_html_e( 'Unused Media', 'codecaste-unused-media-usage-audit' ); ?>
 			</a>
-			<a href="<?php echo esc_url( self::tab_url( 'plugins' ) ); ?>" class="nav-tab <?php echo 'plugins' === $active ? 'nav-tab-active' : ''; ?>">
+			<a href="<?php echo esc_url( self::tab_url( 'plugins' ) ); ?>" data-uic-tab="plugins" class="nav-tab <?php echo 'plugins' === $active ? 'nav-tab-active' : ''; ?>">
 				<?php esc_html_e( 'More Plugins', 'codecaste-unused-media-usage-audit' ); ?>
 			</a>
 		</h2>
@@ -96,7 +96,6 @@ class Suggested_Plugins {
 		$can_activate = current_user_can( 'activate_plugins' );
 		?>
 		<div class="uic-suggested-section">
-			<p class="uic-suggested-intro"><?php esc_html_e( 'Other free plugins from CodeCaste that work well with Unused Media Usage Audit.', 'codecaste-unused-media-usage-audit' ); ?></p>
 			<div class="uic-suggested-grid">
 				<?php
 				foreach ( $suggestions as $plugin ) :

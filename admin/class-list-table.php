@@ -52,6 +52,7 @@ class List_Table extends \WP_List_Table {
 			'dimensions' => esc_html__( 'Dimensions', 'codecaste-unused-media-usage-audit' ),
 			'size'       => esc_html__( 'File Size', 'codecaste-unused-media-usage-audit' ),
 			'date'       => esc_html__( 'Upload Date', 'codecaste-unused-media-usage-audit' ),
+			'actions'    => esc_html__( 'Action', 'codecaste-unused-media-usage-audit' ),
 		);
 	}
 
@@ -99,23 +100,7 @@ class List_Table extends \WP_List_Table {
 	 */
 	protected function column_title( $item ) {
 		$attachment_id = (int) $item['id'];
-		$delete_nonce  = wp_create_nonce( 'codecaste_mcs_delete_image_' . $attachment_id );
 		$edit_url      = admin_url( 'upload.php?item=' . $attachment_id );
-
-		$actions = array(
-			'view'   => sprintf(
-				'<a href="%s" class="uic-open-media" data-id="%d">%s</a>',
-				esc_url( admin_url( 'upload.php?item=' . $attachment_id ) ),
-				$attachment_id,
-				esc_html__( 'View', 'codecaste-unused-media-usage-audit' )
-			),
-			'delete' => sprintf(
-				'<a href="#" class="uic-delete-single text-danger" data-id="%d" data-nonce="%s">%s</a>',
-				$attachment_id,
-				esc_attr( $delete_nonce ),
-				esc_html__( 'Delete Permanently', 'codecaste-unused-media-usage-audit' )
-			),
-		);
 
 		$mime_type = $item['mime_type'] ?? '';
 		$file_type = self::get_file_type_group( $mime_type );
@@ -155,16 +140,12 @@ class List_Table extends \WP_List_Table {
 		} else {
 			$media_icon = $img;
 		}
-		$display_title = ! empty( $item['title'] ) ? $item['title'] : $item['filename'];
-
 		return sprintf(
-			'<strong><a href="%1$s" class="uic-open-media" data-id="%2$d" style="display:block; overflow:hidden; padding-bottom:4px;">%3$s %4$s</a></strong><p class="filename" style="margin:2px 0 0;"><span class="uic-meta-id">ID: %2$d</span> | %5$s</p>%6$s',
+			'<div class="uic-file-cell"><strong class="uic-file-thumb">%3$s</strong><p class="filename" style="margin:4px 0 0;"><span class="uic-meta-id">ID: %2$d</span><br><a href="%1$s" class="uic-open-media" data-id="%2$d">%4$s</a></p></div>',
 			esc_url( $edit_url ),
 			$attachment_id,
 			$media_icon,
-			esc_html( $display_title ),
-			esc_html( $item['filename'] ),
-			$this->row_actions( $actions )
+			esc_html( $item['filename'] )
 		);
 	}
 
@@ -228,6 +209,25 @@ class List_Table extends \WP_List_Table {
 	}
 
 	/**
+	 * Column: Action (Delete button).
+	 *
+	 * @param array $item The item data.
+	 * @return string HTML action button.
+	 */
+	protected function column_actions( $item ) {
+		$attachment_id = (int) $item['id'];
+		$delete_nonce  = wp_create_nonce( 'codecaste_mcs_delete_image_' . $attachment_id );
+
+		return sprintf(
+			'<button type="button" class="button uic-delete-btn uic-delete-single" data-id="%d" data-nonce="%s" title="%s"><span class="dashicons dashicons-trash" aria-hidden="true"></span><span>%s</span></button>',
+			$attachment_id,
+			esc_attr( $delete_nonce ),
+			esc_attr__( 'Delete Permanently', 'codecaste-unused-media-usage-audit' ),
+			esc_html__( 'Delete', 'codecaste-unused-media-usage-audit' )
+		);
+	}
+
+	/**
 	 * Define bulk actions.
 	 *
 	 * @return array
@@ -239,10 +239,66 @@ class List_Table extends \WP_List_Table {
 	}
 
 	/**
+	 * Build a clear, context-aware empty state message for list and grid views.
+	 *
+	 * @return string Escaped plain text message.
+	 */
+	public static function get_no_items_message() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$search = isset( $_REQUEST['s'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['s'] ) ) : '';
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$month = isset( $_REQUEST['m'] ) ? (int) $_REQUEST['m'] : 0;
+
+		if ( '' !== $search ) {
+			global $wpdb;
+			$like = '%' . $wpdb->esc_like( $search ) . '%';
+			$stem = pathinfo( $search, PATHINFO_FILENAME );
+			$stem_like = ( '' !== $stem && $stem !== $search ) ? '%' . $wpdb->esc_like( $stem ) . '%' : $like;
+
+			// Check if the searched media exists in the Media Library (which means it is in use).
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$in_use_match = $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT p.ID
+					FROM {$wpdb->posts} p
+					LEFT JOIN {$wpdb->postmeta} pm ON p.ID = pm.post_id AND pm.meta_key = '_wp_attached_file'
+					WHERE p.post_type = 'attachment'
+					AND (p.post_title LIKE %s OR p.post_name LIKE %s OR p.post_mime_type LIKE %s OR p.guid LIKE %s OR pm.meta_value LIKE %s OR p.post_title LIKE %s OR pm.meta_value LIKE %s OR p.ID = %d)
+					LIMIT 1",
+					$like,
+					$like,
+					$like,
+					$like,
+					$like,
+					$stem_like,
+					$stem_like,
+					(int) $search
+				)
+			);
+
+			if ( $in_use_match ) {
+				return __( 'This image is currently being used on your website, so it cannot be marked as unused media.', 'codecaste-unused-media-usage-audit' );
+			}
+
+			return sprintf(
+				/* translators: %s: search query */
+				__( 'No unused media matched "%s".', 'codecaste-unused-media-usage-audit' ),
+				$search
+			);
+		}
+
+		if ( $month > 0 ) {
+			return __( 'No unused media found for the selected date.', 'codecaste-unused-media-usage-audit' );
+		}
+
+		return __( 'No unused media found. Your media library is clean!', 'codecaste-unused-media-usage-audit' );
+	}
+
+	/**
 	 * Displayed when there are no items in the table.
 	 */
 	public function no_items() {
-		esc_html_e( 'No unused images found. Great — your media library looks clean!', 'codecaste-unused-media-usage-audit' );
+		echo esc_html( self::get_no_items_message() );
 	}
 
 	/**
